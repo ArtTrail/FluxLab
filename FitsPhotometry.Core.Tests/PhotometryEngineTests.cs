@@ -81,11 +81,17 @@ public class PhotometryEngineTests
     [Fact]
     public void NearSaturation_Detected_Against_FullWell_On_Raw_Frame()
     {
-        var pixels = MakeGrid(10, 10, 480 * 16, (5, 5, 15000 * 16));
+        // A PIXEL-LIMITED full well (2000 e-) that sits BELOW the frame's ADC ceiling
+        // (BITPIX=16 -> 65535 ADU; at AduScale=16, EGAIN~1 that's ~4131 e-). This is the case the
+        // "near saturation vs full well" path exists for: the peak can exceed the electron full
+        // well while the raw pixel is still well under the ADC max, so it must NOT trip the
+        // clipped-at-ADC-ceiling (Saturated) check added in v2.2.2. Peak 32045 ADU -> ~2020 e- =
+        // 101% of the 2000 e- well; raw peak is far below 65535, so nothing is clipped.
+        var pixels = MakeGrid(10, 10, 1025, (5, 5, 32045));
         var header = Header(("BITPIX", "16"), ("EGAIN", "1.00858"), ("EXPTIME", "36.0"));
         var aperture = new ApertureGeometry(5, 5, 3, 4, 4.9);
 
-        var profile = new CameraProfile { AduScale = 16, GainEPerAdu = 1.00858, FullWellElectrons = 15000, TargetElectrons = 100_000 };
+        var profile = new CameraProfile { AduScale = 16, GainEPerAdu = 1.00858, FullWellElectrons = 2000, TargetElectrons = 100_000 };
 
         var result = PhotometryEngine.Analyze(pixels, 10, 10, header, aperture, profile);
 
