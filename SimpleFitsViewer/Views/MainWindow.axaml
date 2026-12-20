@@ -327,6 +327,20 @@
                         <TextBox Grid.Column="0" Text="{Binding SaveAsNameText}" Watermark="Profile name, e.g. ASI183MM Pro - gain 111"/>
                         <Button Grid.Column="1" Content="Save As" Command="{Binding SaveAsProfileCommand}" Margin="4,0,0,0"/>
                     </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                        <CheckBox Content="Lock profile" IsChecked="{Binding ProfileLocked}" Foreground="#cccccc"
+                                  ToolTip.Tip="Use the selected saved profile's Gain, ADU scale and Full well for every image you open, whatever the file's header says. Unlock to let each file's header fill them in again."/>
+                        <Button Classes="help" Content="?" ToolTip.Tip="About Lock profile">
+                            <Button.Flyout>
+                                <Flyout>
+                                    <TextBlock MaxWidth="360" TextWrapping="Wrap"
+                                               Text="Normally each new image's FITS header fills in Gain (EGAIN) and FluxLab re-detects ADU scale, which can replace the values of the profile you picked. Lock profile stops that: the selected saved profile's Gain, ADU scale and Full well stay in effect for every image until you unlock it (a profile with no Full well still derives it per frame). The source rows in Results then read 'locked profile'. While locked those three fields can't be edited; Loading a different profile moves the lock to it. The lock is remembered when FluxLab restarts."/>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock Text="{Binding ProfileLockStatusText}" Foreground="#ebcb8b" TextWrapping="Wrap"
+                               IsVisible="{Binding ProfileLockStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
 
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,2">
                         <TextBlock Text="Gain &amp; Scaling" FontWeight="Bold" Foreground="#66aaff" VerticalAlignment="Center"/>
@@ -342,17 +356,17 @@
                     <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Gain (e-/ADU)" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Electrons per ADU. Auto-filled from the FITS header's EGAIN keyword; type it if the header has none."/>
-                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding GainText}"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding GainText}" IsReadOnly="{Binding ProfileLocked}"/>
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="ADU scale" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Bit-shift divisor for sensors that pack a lower-bit ADC into a wider file (12-bit in 16-bit = 16). Use 1 for native 16-bit sensors."/>
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AduScaleText}"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AduScaleText}" IsReadOnly="{Binding ProfileLocked}"/>
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Effective gain" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Electrons per stored pixel value = Gain / ADU scale. This is the number FluxLab actually multiplies pixel values by. For an ASI183MM at gain 0: 3.62 / 16 = 0.226 -- the same number VariLab shows as its gain."/>
                         <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding EffectiveGainText}" Foreground="White" FontWeight="Bold"
                                    VerticalAlignment="Center" TextWrapping="Wrap" Margin="2,0,0,0"/>
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Full well (e-)" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Per-pixel saturation ceiling in electrons. Leave blank to auto-derive; a hand-typed value overrides the derivation."/>
-                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding FullWellText}"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding FullWellText}" IsReadOnly="{Binding ProfileLocked}"/>
                         <TextBlock Grid.Row="4" Grid.Column="0" Text="Target electrons" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Desired total electrons summed over the aperture, for your precision goal. 100,000 gives ~3.4 mmag. Same for any camera."/>
                         <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding TargetElectronsText}"/>

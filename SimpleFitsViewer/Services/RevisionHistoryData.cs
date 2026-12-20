@@ -33,6 +33,7 @@ public static class RevisionHistoryData
             "Fixed: starting a new plate solve now clears the previous solve's status immediately, so a stale result or error no longer lingers next to a fresh attempt.",
             "Fixed: automatic aperture sizing on 12- and 14-bit cameras. The radius search multiplied stored pixel values by the header EGAIN, which is per real ADC count; a 12-bit camera stores counts x16, so the search believed the star had 16x more electrons than it did and chose apertures that were too small (measured on ASI183MM frames: 9.5 px instead of 16.5 px). It now uses the effective gain (EGAIN / ADU scale). Electron counts, SNR and the meter were already right.",
             "New: an Effective gain row under Gain and ADU scale shows electrons per stored pixel value (Gain / ADU scale) -- for an ASI183MM at gain 0, 3.62 / 16 = 0.226, the same number VariLab shows as its gain.",
+            "New: Lock profile. Tick it under Camera Profiles and the selected saved profile's Gain, ADU scale and Full well stay in effect for every image you open, instead of each file's header (EGAIN) replacing them. The source rows show 'locked profile', the lock survives restarts, and fluxlab-cli gets the same thing as --lock-profile.",
             "New: on calibrated frames, where the x16 / x4 pixel pattern is gone, ADU scale is now estimated from the sky noise instead of being left unverified (shown as 'estimated from sky noise'). A calibrated frame saved as integers is no longer mistaken for a raw frame with scale 1.",
         }),
 

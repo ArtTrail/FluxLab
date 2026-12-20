@@ -49,6 +49,9 @@ public partial class MainWindowViewModel : ViewModelBase
     // #18: remembers which named profile was last active, so it is re-selected + applied on startup.
     private static readonly string LastProfilePath =
         System.IO.Path.Combine(AppDataDir, "last_profile.txt");
+    // #32: name of the LOCKED named profile (absent = not locked). Survives restarts.
+    private static readonly string LockedProfilePath =
+        System.IO.Path.Combine(AppDataDir, "locked_profile.txt");
 
     private static readonly string LegacyProfilePath =
         System.IO.Path.Combine(AppContext.BaseDirectory, "camera_profile.json");
@@ -137,6 +140,104 @@ public partial class MainWindowViewModel : ViewModelBase
             LoadSelectedProfile();
             DiagnosticsLog.Log($"[App] Restored last-used camera profile '{lastName}'.");
         }
+
+        // #32: restore a profile lock. The locked name wins over the last-used one.
+        var lockedName = ReadTextFile(LockedProfilePath);
+        if (lockedName is not null)
+        {
+            if (_library.Any(x => x.Name == lockedName))
+            {
+                SelectedProfileName = lockedName;
+                ProfileLocked = true;   // OnProfileLockedChanged loads + locks it
+                DiagnosticsLog.Log($"[App] Restored locked camera profile '{lockedName}'.");
+            }
+            else WriteTextFile(LockedProfilePath, null);   // locked profile was deleted
+        }
+    }
+
+    // ── #32 profile lock ─────────────────────────────────────────────────────────────────────────
+    /// <summary>When true, the locked named profile's Gain / ADU scale / Full well are used for every
+    /// frame opened, whatever its FITS header says. When false, the header fills them in (the
+    /// behaviour before 3.0.0).</summary>
+    [ObservableProperty] private bool _profileLocked;
+    private string? _lockedProfileName;
+    [ObservableProperty] private string _profileLockStatusText = "";
+
+    partial void OnProfileLockedChanged(bool value)
+    {
+        if (value)
+        {
+            var p = _library.FirstOrDefault(x => x.Name == SelectedProfileName);
+            if (p is null)
+            {
+                ProfileLocked = false;   // re-enters with false and clears the status, so set it after
+                ProfileLockStatusText = "Choose a saved profile first, then lock it.";
+                return;
+            }
+            _lockedProfileName = p.Name;
+            WriteTextFile(LockedProfilePath, p.Name);
+            LoadSelectedProfile();   // applies it with the locked labels
+            DiagnosticsLog.Log($"[UI] Locked camera profile '{p.Name}'.");
+        }
+        else
+        {
+            var was = _lockedProfileName;
+            _lockedProfileName = null;
+            WriteTextFile(LockedProfilePath, null);
+            ProfileLockStatusText = "";
+            // Back to header-driven values for the frame on screen.
+            if (_pixels.Length > 0)
+            {
+                ResolveCameraForCurrentFrame();
+                SyncProfileTextFromResolved();
+                SaveProfile();
+                Recompute();
+            }
+            if (was is not null) DiagnosticsLog.Log($"[UI] Unlocked camera profile '{was}'.");
+        }
+    }
+
+    private string LockLabel => $"locked profile '{_lockedProfileName}'";
+
+    /// <summary>Gain / ADU scale / Full well for the frame now in _pixels/_header: from the locked
+    /// profile when locked (#32), otherwise resolved from the header and pixels.</summary>
+    private void ResolveCameraForCurrentFrame()
+    {
+        if (ProfileLocked && _library.FirstOrDefault(x => x.Name == _lockedProfileName) is { } lp)
+        {
+            CameraProfileResolver.ApplyLockedProfile(_profile, lp.GainEPerAdu, lp.AduScale, lp.FullWellElectrons, _header, LockLabel);
+            var egain = _header.GetDouble("EGAIN");
+            ProfileLockStatusText = egain is double eg && lp.GainEPerAdu is double pg && Math.Abs(eg - pg) > 1e-3 * pg
+                ? $"Locked: this file's EGAIN ({eg:G6}) is ignored; using {pg:G6}."
+                : $"Locked to '{lp.Name}'. File headers won't change Gain, ADU scale or Full well.";
+            return;
+        }
+        var aduNote = CameraProfileResolver.ResolveAduScale(_profile, _header, _pixels, _width, _height);
+        if (aduNote is not null) DiagnosticsLog.Log($"[ADU scale] {aduNote}");
+        CameraProfileResolver.ResolveGain(_profile, _header);
+        CameraProfileResolver.ResolveFullWell(_profile, _header);   // depends on both of the above
+    }
+
+    private static string? ReadTextFile(string path)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(path)) return null;
+            var t = System.IO.File.ReadAllText(path).Trim();
+            return t.Length == 0 ? null : t;
+        }
+        catch (Exception ex) { DiagnosticsLog.LogException($"Reading {System.IO.Path.GetFileName(path)}", ex); return null; }
+    }
+
+    private static void WriteTextFile(string path, string? text)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(AppDataDir);
+            if (string.IsNullOrWhiteSpace(text)) { if (System.IO.File.Exists(path)) System.IO.File.Delete(path); }
+            else System.IO.File.WriteAllText(path, text);
+        }
+        catch (Exception ex) { DiagnosticsLog.LogException($"Writing {System.IO.Path.GetFileName(path)}", ex); }
     }
 
     private static string? ReadLastProfileName()
@@ -192,9 +293,30 @@ public partial class MainWindowViewModel : ViewModelBase
         var p = _library.FirstOrDefault(x => x.Name == SelectedProfileName);
         if (p is null) return;
 
+        // #32: loading a different profile while locked moves the lock to it.
+        if (ProfileLocked && _lockedProfileName != p.Name)
+        {
+            _lockedProfileName = p.Name;
+            WriteTextFile(LockedProfilePath, p.Name);
+            DiagnosticsLog.Log($"[UI] Lock moved to camera profile '{p.Name}'.");
+        }
+
+        _profile.TargetElectrons = p.TargetElectrons;
+        if (ProfileLocked)
+        {
+            ResolveCameraForCurrentFrame();   // applies p with the locked labels
+            SyncProfileTextFromResolved();
+            SaveProfile();
+            SaveAsNameText = p.Name;
+            SaveLastProfileName(p.Name);
+            Recompute();
+            DiagnosticsLog.Log($"[UI] Loaded locked profile '{p.Name}': gain {GainText}, ADU scale {AduScaleText}, "
+                             + $"full well {FullWellText} ({FullWellSourceText}).");
+            return;
+        }
+
         _profile.GainEPerAdu = p.GainEPerAdu;
         _profile.AduScale = p.AduScale;
-        _profile.TargetElectrons = p.TargetElectrons;
         _profile.GainSource = "manual entry";
         _profile.AduScaleSource = "manual entry";
 
@@ -257,6 +379,7 @@ public partial class MainWindowViewModel : ViewModelBase
         ProfileNames.Remove(p.Name);
         SaveLibrary();
         if (ReadLastProfileName() == p.Name) SaveLastProfileName(null);   // #18: don't point at a deleted profile
+        if (_lockedProfileName == p.Name) ProfileLocked = false;          // #32: can't stay locked to a deleted profile
         SelectedProfileName = null;
         DiagnosticsLog.Log($"[UI] Deleted profile '{p.Name}'.");
     }
@@ -902,10 +1025,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _dataMax = finite.Length > 0 ? finite.Max() : 1.0;
         ComputeStretchRange(finite);
 
-        var aduNote = CameraProfileResolver.ResolveAduScale(_profile, _header, _pixels, _width, _height);
-        if (aduNote is not null) DiagnosticsLog.Log($"[ADU scale] {aduNote}");
-        CameraProfileResolver.ResolveGain(_profile, _header);
-        CameraProfileResolver.ResolveFullWell(_profile, _header);   // depends on both of the above
+        ResolveCameraForCurrentFrame();   // #32: locked profile, or header + pixels
         ColorFilterText = CameraProfileResolver.DescribeColorFilter(_header);
         ExposureText = ExposureMeter.GetExptime(_header) is double expSec ? $"{expSec:0.###} s" : "—";
 

@@ -72,10 +72,19 @@ internal static class Program
         // ── Camera profile: load, resolve from the header/pixels, then apply explicit overrides ──
         var profile = opt.ProfilePath is { } pp ? CameraProfile.LoadFromJson(pp) : new CameraProfile();
 
-        CameraProfileResolver.ResolveAduScale(profile, header, px, w, h);
-        CameraProfileResolver.ResolveGain(profile, header);
+        if (opt.LockProfile)
+        {
+            // #32: the profile's values win; the header can't override them.
+            CameraProfileResolver.ApplyLockedProfile(profile, profile.GainEPerAdu, profile.AduScale,
+                profile.FullWellElectrons, header, "locked profile (--lock-profile)");
+        }
+        else
+        {
+            CameraProfileResolver.ResolveAduScale(profile, header, px, w, h);
+            CameraProfileResolver.ResolveGain(profile, header);
+        }
         if (opt.Gain is { } g) { profile.GainEPerAdu = g; profile.GainSource = "manual (CLI)"; }
-        CameraProfileResolver.ResolveFullWell(profile, header);
+        if (!opt.LockProfile) CameraProfileResolver.ResolveFullWell(profile, header);
         if (opt.FullWell is { } fw) { profile.FullWellElectrons = fw; profile.FullWellSource = "manual (CLI)"; }
         if (opt.TargetElectrons is { } te) profile.TargetElectrons = te;
 
@@ -251,6 +260,8 @@ internal static class Program
 
         Camera / target overrides (otherwise taken from the header + a --profile file):
           --profile <path.json>   load a saved CameraProfile (gain/ADU scale/full well/target/planner)
+          --lock-profile          use the --profile file's gain / ADU scale / full well whatever the
+                                  FITS header says (no EGAIN override, no ADU-scale detection)
           --gain <e-/ADU>         override EGAIN
           --full-well <e->        override full-well electrons
           --target-electrons <e-> override the aperture-electron target (default 100000)

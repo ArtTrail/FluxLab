@@ -22,6 +22,8 @@ internal sealed class Options
     public double? BestSeeing { get; private set; }
     public double? SafeFraction { get; private set; }
     public bool Pretty { get; private set; }
+    /// <summary>#32: the --profile file's gain / ADU scale / full well win over the FITS header.</summary>
+    public bool LockProfile { get; private set; }
 
     public static Options Parse(string[] args, int start)
     {
@@ -42,6 +44,7 @@ internal sealed class Options
                 case "--best-seeing": o.BestSeeing = Num(Next(args, ref i, a), a); break;
                 case "--safe-fraction": o.SafeFraction = Num(Next(args, ref i, a), a); break;
                 case "--pretty": o.Pretty = true; break;
+                case "--lock-profile": o.LockProfile = true; break;
                 default:
                     if (a.StartsWith('-')) throw new CliError($"Unknown option: {a}");
                     if (o.File is not null) throw new CliError($"Unexpected extra argument: {a}");
@@ -49,6 +52,8 @@ internal sealed class Options
                     break;
             }
         }
+        if (o.LockProfile && o.ProfilePath is null)
+            throw new CliError("--lock-profile needs --profile <file>.");
         if (o.TargetXy is not null && o.RaDec is not null)
             throw new CliError("Use only one of --target and --radec.");
         return o;

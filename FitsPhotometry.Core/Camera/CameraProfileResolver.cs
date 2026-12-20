@@ -80,6 +80,34 @@ public static class CameraProfileResolver
         return note;
     }
 
+    /// <summary>
+    /// #32: apply a LOCKED camera profile to a newly loaded frame. Gain and ADU scale come from the
+    /// profile whatever the header says (no EGAIN override, no ADU-scale detection), so a frame whose
+    /// header disagrees can't silently change them. Full well: the profile's own value if it has
+    /// one, else derived for this frame as usual (a profile may leave it blank on purpose).
+    /// </summary>
+    /// <param name="label">How the source rows describe it, e.g. "locked profile 'ASI183MM gain 0'".</param>
+    public static void ApplyLockedProfile(CameraProfile profile, double? gainEPerAdu, double? aduScale,
+                                          double? fullWellElectrons, FitsHeader header, string label)
+    {
+        profile.GainEPerAdu = gainEPerAdu;
+        profile.GainSource = label;
+        profile.AduScale = aduScale;
+        profile.AduScaleSource = label;
+
+        if (fullWellElectrons is double fw && fw > 0)
+        {
+            profile.FullWellElectrons = fw;
+            profile.FullWellSource = label;
+        }
+        else
+        {
+            profile.FullWellElectrons = null;
+            profile.FullWellSource = "";
+            ResolveFullWell(profile, header);
+        }
+    }
+
     /// <summary>Resolve Gain (e-/ADU) from the header's EGAIN keyword, if present. Always
     /// overwrites the profile when EGAIN exists, matching the Python app (a fresh EGAIN reading
     /// is trusted per-frame, unlike ADU scale which can't be reliably re-detected on calibrated
