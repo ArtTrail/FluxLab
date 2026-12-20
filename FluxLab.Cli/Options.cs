@@ -16,6 +16,7 @@ internal sealed class Options
     public string? ProfilePath { get; private set; }
     public double? Gain { get; private set; }
     public double? FullWell { get; private set; }
+    public double? ReadNoise { get; private set; }
     public double? TargetElectrons { get; private set; }
     public PlannerMode? PlannerMode { get; private set; }
     public double? Margin { get; private set; }
@@ -38,6 +39,7 @@ internal sealed class Options
                 case "--profile": o.ProfilePath = Next(args, ref i, a); break;
                 case "--gain": o.Gain = Num(Next(args, ref i, a), a); break;
                 case "--full-well": o.FullWell = Num(Next(args, ref i, a), a); break;
+                case "--read-noise": o.ReadNoise = Num(Next(args, ref i, a), a); break;
                 case "--target-electrons": o.TargetElectrons = Num(Next(args, ref i, a), a); break;
                 case "--planner-mode": o.PlannerMode = Mode(Next(args, ref i, a)); break;
                 case "--margin": o.Margin = Num(Next(args, ref i, a), a); break;

@@ -60,14 +60,18 @@ public static class CameraProfileResolver
         if (width > 0 && height > 0 && refGain is double rg && rg > 0)
         {
             double pedestal = header.GetDouble("PEDESTAL") ?? 0.0;
-            var est = SkyNoiseGainEstimator.EstimateAduScale(pixels, width, height, rg, pedestal);
+            bool rnKnown = profile.ReadNoiseElectrons is > 0;
+            double rn = rnKnown ? profile.ReadNoiseElectrons!.Value : SkyNoiseGainEstimator.AssumedReadNoiseE;
+            var est = SkyNoiseGainEstimator.EstimateAduScale(pixels, width, height, rg, pedestal, rn);
             if (est is not null)
             {
                 note = est.Detail;
                 if (est.AduScale is int s)
                 {
                     profile.AduScale = s;
-                    profile.AduScaleSource = "estimated from sky noise (calibrated frame)";
+                    profile.AduScaleSource = rnKnown
+                        ? $"estimated from sky noise (calibrated frame, read noise {rn:0.##} e-)"
+                        : $"estimated from sky noise (calibrated frame, assumed {rn:0.##} e- read noise)";
                     return note;
                 }
             }
@@ -88,8 +92,10 @@ public static class CameraProfileResolver
     /// </summary>
     /// <param name="label">How the source rows describe it, e.g. "locked profile 'ASI183MM gain 0'".</param>
     public static void ApplyLockedProfile(CameraProfile profile, double? gainEPerAdu, double? aduScale,
-                                          double? fullWellElectrons, FitsHeader header, string label)
+                                          double? fullWellElectrons, FitsHeader header, string label,
+                                          double? readNoiseElectrons = null)
     {
+        profile.ReadNoiseElectrons = readNoiseElectrons;
         profile.GainEPerAdu = gainEPerAdu;
         profile.GainSource = label;
         profile.AduScale = aduScale;

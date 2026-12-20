@@ -205,7 +205,8 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         if (ProfileLocked && _library.FirstOrDefault(x => x.Name == _lockedProfileName) is { } lp)
         {
-            CameraProfileResolver.ApplyLockedProfile(_profile, lp.GainEPerAdu, lp.AduScale, lp.FullWellElectrons, _header, LockLabel);
+            CameraProfileResolver.ApplyLockedProfile(_profile, lp.GainEPerAdu, lp.AduScale, lp.FullWellElectrons, _header, LockLabel,
+                                                     lp.ReadNoiseElectrons);
             var egain = _header.GetDouble("EGAIN");
             ProfileLockStatusText = egain is double eg && lp.GainEPerAdu is double pg && Math.Abs(eg - pg) > 1e-3 * pg
                 ? $"Locked: this file's EGAIN ({eg:G6}) is ignored; using {pg:G6}."
@@ -317,6 +318,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         _profile.GainEPerAdu = p.GainEPerAdu;
         _profile.AduScale = p.AduScale;
+        _profile.ReadNoiseElectrons = p.ReadNoiseElectrons;
         _profile.GainSource = "manual entry";
         _profile.AduScaleSource = "manual entry";
 
@@ -356,6 +358,7 @@ public partial class MainWindowViewModel : ViewModelBase
         entry.GainEPerAdu = _profile.GainEPerAdu;
         entry.AduScale = _profile.AduScale;
         entry.FullWellElectrons = _profile.FullWellElectrons;
+        entry.ReadNoiseElectrons = _profile.ReadNoiseElectrons;
         entry.TargetElectrons = _profile.TargetElectrons;
 
         if (existing is null)
@@ -477,6 +480,8 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>#31: electrons per stored pixel unit (Gain / ADU scale), shown beside Gain and ADU
     /// scale so it matches the single gain number VariLab shows.</summary>
     [ObservableProperty] private string _effectiveGainText = "—";
+    /// <summary>Read noise (e-) at this gain, from the camera maker's chart. Blank = assume 2 e-.</summary>
+    [ObservableProperty] private string _readNoiseText = "";
     [ObservableProperty] private string _fullWellSourceText = "—";
     [ObservableProperty] private string _colorFilterText = "—";
     [ObservableProperty] private string _wcsStatusText = "—";
@@ -1456,6 +1461,7 @@ public partial class MainWindowViewModel : ViewModelBase
         GainText = _profile.GainEPerAdu?.ToString("G6") ?? GainText;
         AduScaleText = _profile.AduScale?.ToString("G6") ?? "";
         FullWellText = _profile.FullWellElectrons?.ToString("G6") ?? "";   // clear when null, don't keep a stale value
+        ReadNoiseText = _profile.ReadNoiseElectrons?.ToString("G4") ?? "";
         TargetElectronsText = _profile.TargetElectrons.ToString("G6");
         GainSourceText = string.IsNullOrEmpty(_profile.GainSource) ? "manual entry" : _profile.GainSource;
         AduScaleSourceText = string.IsNullOrEmpty(_profile.AduScaleSource) ? "manual entry" : _profile.AduScaleSource;
@@ -1474,6 +1480,23 @@ public partial class MainWindowViewModel : ViewModelBase
 
     partial void OnGainTextChanged(string value) { if (_suppressProfileSync) return; ApplyProfileFieldsFromText(); Recompute(); }
     partial void OnAduScaleTextChanged(string value) { if (_suppressProfileSync) return; ApplyProfileFieldsFromText(); Recompute(); }
+    partial void OnReadNoiseTextChanged(string value)
+    {
+        if (_suppressProfileSync) return;
+        ApplyProfileFieldsFromText();
+        // Read noise only feeds the sky-noise ADU-scale estimate, so redo that for the frame on
+        // screen when it is the one in use (or was inconclusive), and leave other values alone.
+        if (_pixels.Length > 0 && !ProfileLocked
+            && (_profile.AduScaleSource.StartsWith("estimated from sky noise") || _profile.AduScaleSource.StartsWith("unverified")))
+        {
+            var note = CameraProfileResolver.ResolveAduScale(_profile, _header, _pixels, _width, _height);
+            if (note is not null) DiagnosticsLog.Log($"[ADU scale] {note}");
+            CameraProfileResolver.ResolveFullWell(_profile, _header);
+            SyncProfileTextFromResolved();
+            SaveProfile();
+        }
+        Recompute();
+    }
     partial void OnFullWellTextChanged(string value)
     {
         if (_suppressProfileSync) return;
@@ -1557,6 +1580,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         _profile.GainEPerAdu = NumericParse.TryParse(GainText, out var g) ? g : null;
         _profile.AduScale = NumericParse.TryParse(AduScaleText, out var a) ? a : null;
+        _profile.ReadNoiseElectrons = NumericParse.TryParse(ReadNoiseText, out var rn) && rn > 0 ? rn : null;
         _profile.FullWellElectrons = NumericParse.TryParse(FullWellText, out var fw) ? fw : null;
         _profile.TargetElectrons = NumericParse.TryParse(TargetElectronsText, out var t) ? t : 100_000;
         UpdateEffectiveGainText();

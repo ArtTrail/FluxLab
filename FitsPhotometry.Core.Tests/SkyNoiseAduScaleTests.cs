@@ -49,6 +49,34 @@ public class SkyNoiseAduScaleTests
         Assert.StartsWith("estimated from sky noise", profile.AduScaleSource);
     }
 
+    /// <summary>A noisy camera (8 e- read noise) under a dark sky (10 e-): the read noise dominates,
+    /// so the assumed 2 e- reads the gain ~3x low and can't choose a scale, while the profile's
+    /// real read noise gets it exactly.</summary>
+    [Fact]
+    public void ProfileReadNoise_IsUsed_AndDecidesADarkSkyFrame()
+    {
+        var px = CalibratedSky(3.62 / 16, 10.0, 8.0, seed: 21);
+
+        var assumed = new CameraProfile();
+        CameraProfileResolver.ResolveAduScale(assumed, Header(-32, 3.62), px, W, H);
+        Assert.Null(assumed.AduScale);
+        Assert.StartsWith("unverified", assumed.AduScaleSource);
+
+        var known = new CameraProfile { ReadNoiseElectrons = 8.0 };
+        CameraProfileResolver.ResolveAduScale(known, Header(-32, 3.62), px, W, H);
+        Assert.Equal(16, known.AduScale);
+        Assert.Contains("read noise 8 e-", known.AduScaleSource);
+    }
+
+    [Fact]
+    public void AssumedReadNoise_IsNamedInTheSource()
+    {
+        var px = CalibratedSky(3.62 / 16, 200, 2.0, seed: 4);
+        var p = new CameraProfile();
+        CameraProfileResolver.ResolveAduScale(p, Header(-32, 3.62), px, W, H);
+        Assert.Contains("assumed 2 e- read noise", p.AduScaleSource);
+    }
+
     [Fact]
     public void WithoutDimensions_FallsBackToOldBehaviour()
     {

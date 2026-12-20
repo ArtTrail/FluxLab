@@ -17,7 +17,8 @@ public class LockedProfileTests
     public void HeaderEgain_DoesNotOverrideLockedGainOrScale()
     {
         var p = new CameraProfile();
-        CameraProfileResolver.ApplyLockedProfile(p, 3.62, 16, 15000, Hdr(0.226), "locked profile 'ASI183'");
+        CameraProfileResolver.ApplyLockedProfile(p, 3.62, 16, 15000, Hdr(0.226), "locked profile 'ASI183'", 3.1);
+        Assert.Equal(3.1, p.ReadNoiseElectrons);
 
         Assert.Equal(3.62, p.GainEPerAdu);
         Assert.Equal(16, p.AduScale);

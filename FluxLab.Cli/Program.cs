@@ -72,11 +72,12 @@ internal static class Program
         // ── Camera profile: load, resolve from the header/pixels, then apply explicit overrides ──
         var profile = opt.ProfilePath is { } pp ? CameraProfile.LoadFromJson(pp) : new CameraProfile();
 
+        if (opt.ReadNoise is { } rnOpt) profile.ReadNoiseElectrons = rnOpt;
         if (opt.LockProfile)
         {
             // #32: the profile's values win; the header can't override them.
             CameraProfileResolver.ApplyLockedProfile(profile, profile.GainEPerAdu, profile.AduScale,
-                profile.FullWellElectrons, header, "locked profile (--lock-profile)");
+                profile.FullWellElectrons, header, "locked profile (--lock-profile)", profile.ReadNoiseElectrons);
         }
         else
         {
@@ -180,6 +181,7 @@ internal static class Program
                 ["gainSource"] = profile.GainSource,
                 ["aduScale"] = profile.AduScale,
                 ["effectiveGainEPerStoredUnit"] = profile.EffectiveGainEPerStoredUnit,
+                ["readNoiseElectrons"] = profile.ReadNoiseElectrons,
                 ["aduScaleSource"] = profile.AduScaleSource,
                 ["fullWellElectrons"] = Round(profile.FullWellElectrons, 1),
                 ["fullWellSource"] = profile.FullWellSource,
@@ -266,6 +268,8 @@ internal static class Program
                                   FITS header says (no EGAIN override, no ADU-scale detection)
           --gain <e-/ADU>         override EGAIN
           --full-well <e->        override full-well electrons
+          --read-noise <e->       read noise at this gain (used to estimate ADU scale on calibrated
+                                  frames; default: the profile's, else 2 e- assumed)
           --target-electrons <e-> override the aperture-electron target (default 100000)
 
         Exposure planner (set-and-forget, seeing margin):

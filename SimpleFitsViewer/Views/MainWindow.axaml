@@ -353,7 +353,7 @@
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
-                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
+                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Gain (e-/ADU)" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Electrons per ADU. Auto-filled from the FITS header's EGAIN keyword; type it if the header has none."/>
                         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding GainText}" IsReadOnly="{Binding ProfileLocked}"/>
@@ -367,9 +367,12 @@
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Full well (e-)" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Per-pixel saturation ceiling in electrons. Leave blank to auto-derive; a hand-typed value overrides the derivation."/>
                         <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding FullWellText}" IsReadOnly="{Binding ProfileLocked}"/>
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Target electrons" Foreground="#cccccc" VerticalAlignment="Center"
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Read noise (e-)" Foreground="#cccccc" VerticalAlignment="Center"
+                                   ToolTip.Tip="Read noise in electrons at this gain, from the camera maker's gain / read-noise chart for the gain you shoot at. Saved with the profile. Used to estimate ADU scale on calibrated frames; leave blank to assume 2 e-."/>
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding ReadNoiseText}" Watermark="blank = assume 2" IsReadOnly="{Binding ProfileLocked}"/>
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Target electrons" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Desired total electrons summed over the aperture, for your precision goal. 100,000 gives ~3.4 mmag. Same for any camera."/>
-                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding TargetElectronsText}"/>
+                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding TargetElectronsText}"/>
                     </Grid>
 
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,2">

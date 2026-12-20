@@ -18,6 +18,7 @@ public sealed class NamedCameraProfile
     public double? GainEPerAdu { get; set; }
     public double? AduScale { get; set; }
     public double? FullWellElectrons { get; set; }
+    public double? ReadNoiseElectrons { get; set; }
     public double TargetElectrons { get; set; } = 100_000;
 }
 

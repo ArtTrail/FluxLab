@@ -42,6 +42,12 @@ public sealed class CameraProfile
     public double? EffectiveGainEPerStoredUnit =>
         GainEPerAdu is double g ? g / (AduScale is > 0 ? AduScale.Value : 1.0) : null;
 
+    /// <summary>Read noise in electrons at this camera's gain setting, from the maker's
+    /// gain / read-noise chart. Optional: used by the sky-noise ADU-scale estimate on calibrated
+    /// frames (#30), which otherwise assumes <see cref="SkyNoiseGainEstimator.AssumedReadNoiseE"/>.
+    /// Not used by the SNR / precision readouts -- the measured sky noise already contains it.</summary>
+    public double? ReadNoiseElectrons { get; set; }
+
     /// <summary>Optional. The effective per-pixel saturation ceiling in electrons at this gain
     /// setting. Enables a true saturation check in electrons that works on calibrated/float files.
     ///

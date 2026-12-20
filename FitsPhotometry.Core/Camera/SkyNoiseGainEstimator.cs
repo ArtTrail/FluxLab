@@ -13,8 +13,8 @@ namespace FitsPhotometry.Core.Camera;
 ///
 /// Method: in star-free boxes, the robust sky noise sigma (ADU) and sky level S (ADU above any
 /// PEDESTAL) satisfy sigma^2 = S/g + (R/g)^2 for g = electrons per stored unit, R = read noise (e-).
-/// FluxLab has no read-noise setting, so <see cref="AssumedReadNoiseE"/> (2 e-, typical of modern
-/// CMOS) is used. It matters on short, low-sky frames: measured on real ASI183MM gain-111 calibrated
+/// The camera profile's Read noise is used; when it is blank, <see cref="AssumedReadNoiseE"/>
+/// (2 e-, typical of modern CMOS) is assumed. It matters on short, low-sky frames: measured on real ASI183MM gain-111 calibrated
 /// frames (true 1.00858/16 = 0.063), R = 0 gave 0.029-0.043 on 6-8 s frames (too low to choose a
 /// scale) and 0.058 on a 45 s frame, while R = 1.6-2 gave 0.052-0.083 on all of them. With a known
 /// EGAIN the estimate only has to pick the nearest of EGAIN/1, /4 and /16 (a factor of 4 apart);
@@ -71,10 +71,11 @@ public static class SkyNoiseGainEstimator
     /// <summary>Choose the ADU scale (1, 4 or 16) whose EGAIN/scale best matches the sky-noise gain.
     /// <see cref="Result.AduScale"/> is null when the match isn't clear. Returns null when the sky
     /// noise can't be measured at all.</summary>
-    public static Result? EstimateAduScale(float[] pixels, int width, int height, double referenceGain, double pedestal = 0)
+    public static Result? EstimateAduScale(float[] pixels, int width, int height, double referenceGain, double pedestal = 0,
+                                           double readNoiseE = AssumedReadNoiseE)
     {
         if (referenceGain <= 0) return null;
-        if (EstimateGain(pixels, width, height, pedestal) is not double sky) return null;
+        if (EstimateGain(pixels, width, height, pedestal, readNoiseE) is not double sky) return null;
 
         var cands = new List<(int S, double G, double D)>();
         foreach (int s in new[] { 1, 4, 16 })
