@@ -46,6 +46,9 @@ public partial class MainWindowViewModel : ViewModelBase
         System.IO.Path.Combine(AppDataDir, "camera_profile.json");
     private static readonly string LibraryPath =
         System.IO.Path.Combine(AppDataDir, "camera_profile_library.json");
+    // #18: remembers which named profile was last active, so it is re-selected + applied on startup.
+    private static readonly string LastProfilePath =
+        System.IO.Path.Combine(AppDataDir, "last_profile.txt");
 
     private static readonly string LegacyProfilePath =
         System.IO.Path.Combine(AppContext.BaseDirectory, "camera_profile.json");
@@ -123,6 +126,39 @@ public partial class MainWindowViewModel : ViewModelBase
         SyncProfileTextFromResolved();
         SyncGeometryTextFromCurrent();
         (_lutR, _lutG, _lutB) = Colormaps.BuildLut(SelectedColormap);
+
+        // #18: default to the last-used named profile. If the remembered name still exists in the
+        // library, select it and apply its values so the dropdown and the active profile agree on
+        // startup, instead of opening with nothing selected.
+        var lastName = ReadLastProfileName();
+        if (lastName is not null && _library.Any(x => x.Name == lastName))
+        {
+            SelectedProfileName = lastName;
+            LoadSelectedProfile();
+            DiagnosticsLog.Log($"[App] Restored last-used camera profile '{lastName}'.");
+        }
+    }
+
+    private static string? ReadLastProfileName()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(LastProfilePath)) return null;
+            var name = System.IO.File.ReadAllText(LastProfilePath).Trim();
+            return name.Length == 0 ? null : name;
+        }
+        catch (Exception ex) { DiagnosticsLog.LogException("Reading last-used profile name", ex); return null; }
+    }
+
+    private static void SaveLastProfileName(string? name)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(AppDataDir);
+            if (string.IsNullOrWhiteSpace(name)) { if (System.IO.File.Exists(LastProfilePath)) System.IO.File.Delete(LastProfilePath); }
+            else System.IO.File.WriteAllText(LastProfilePath, name);
+        }
+        catch (Exception ex) { DiagnosticsLog.LogException("Saving last-used profile name", ex); }
     }
 
     /// <summary>Saved camera setups the user can pick from, e.g. "ASI183MM Pro - gain 111" --
@@ -181,6 +217,7 @@ public partial class MainWindowViewModel : ViewModelBase
         SyncProfileTextFromResolved();
         SaveProfile();
         SaveAsNameText = p.Name;
+        SaveLastProfileName(p.Name);   // #18: remember as the last-used profile
         Recompute();
         DiagnosticsLog.Log($"[UI] Loaded profile '{p.Name}': gain {GainText}, ADU scale {AduScaleText}, "
                          + $"full well {FullWellText} ({FullWellSourceText}).");
@@ -206,6 +243,7 @@ public partial class MainWindowViewModel : ViewModelBase
         }
         SaveLibrary();
         SelectedProfileName = name;
+        SaveLastProfileName(name);   // #18: a freshly saved profile becomes the last-used one
         DiagnosticsLog.Log($"[UI] Saved profile '{name}' (gain {GainText}, ADU scale {AduScaleText}, "
                          + $"full well {FullWellText}, target {TargetElectronsText}).");
     }
@@ -218,6 +256,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _library.Remove(p);
         ProfileNames.Remove(p.Name);
         SaveLibrary();
+        if (ReadLastProfileName() == p.Name) SaveLastProfileName(null);   // #18: don't point at a deleted profile
         SelectedProfileName = null;
         DiagnosticsLog.Log($"[UI] Deleted profile '{p.Name}'.");
     }
@@ -520,6 +559,10 @@ public partial class MainWindowViewModel : ViewModelBase
     [RelayCommand]
     private async Task SolveAsync()
     {
+        // #16: wipe the previous solve's status the instant a new solve is initiated, so a stale
+        // "Solved (RMS ...)" or error line never lingers next to a fresh attempt.
+        SetSolveStatus("—", Brushes.Gray);
+
         if (_pixels.Length == 0 || _currentFilePath is null)
         {
             SetSolveStatus("Open a FITS file first.", Brushes.Orange);
@@ -527,22 +570,42 @@ public partial class MainWindowViewModel : ViewModelBase
         }
 
         var cfg = SolverConfig.Load();
-        var loc = SolverLocatorService.Locate(cfg);
-        if (!loc.SolverFound)
+        bool useAstap = string.Equals(cfg.PreferredSolver, "ASTAP", StringComparison.OrdinalIgnoreCase);
+
+        // Locate the chosen backend. StarFix needs its solver + Gaia catalog; ASTAP needs only its
+        // own executable (its star database lives beside it).
+        string? astapExe = null;
+        SolverLocatorService.Location loc = new(null, null);
+        if (useAstap)
         {
-            SetSolveStatus("StarFix's solver wasn't found. Install StarFix, or set its path in "
-                         + "Tools > Plate Solver.", Brushes.Orange);
-            return;
+            astapExe = SolverLocatorService.FindAstapExe(cfg);
+            if (astapExe is null || !System.IO.File.Exists(astapExe))
+            {
+                SetSolveStatus("ASTAP wasn't found. Install ASTAP (with a star database), or set its "
+                             + "path in Tools > Plate Solver.", Brushes.Orange);
+                return;
+            }
         }
-        if (!loc.CatalogFound)
+        else
         {
-            SetSolveStatus("StarFix's Gaia catalog wasn't found. Download it in StarFix, or set its "
-                         + "path in Tools > Plate Solver.", Brushes.Orange);
-            return;
+            loc = SolverLocatorService.Locate(cfg);
+            if (!loc.SolverFound)
+            {
+                SetSolveStatus("StarFix's solver wasn't found. Install StarFix, set its path in "
+                             + "Tools > Plate Solver, or switch the solver to ASTAP there.", Brushes.Orange);
+                return;
+            }
+            if (!loc.CatalogFound)
+            {
+                SetSolveStatus("StarFix's Gaia catalog wasn't found. Download it in StarFix, or set its "
+                             + "path in Tools > Plate Solver.", Brushes.Orange);
+                return;
+            }
         }
 
-        // Position hint: prefer the header's own RA/DEC (the solver reads them itself), else fall
-        // back to resolving the Find Target name. Bail with a clear message if neither is available.
+        // Position hint: prefer the header's own RA/DEC, else resolve the Find Target name. StarFix
+        // is a directed solver and REQUIRES a hint; ASTAP can solve without one (just slower), so a
+        // missing hint is only fatal for StarFix.
         double? raHint = null, decHint = null;
         bool headerHasPosition = _header.GetDouble("RA") is not null && _header.GetDouble("DEC") is not null;
         if (!headerHasPosition)
@@ -550,29 +613,53 @@ public partial class MainWindowViewModel : ViewModelBase
             string name = TargetNameText.Trim();
             if (name.Length == 0)
             {
-                SetSolveStatus("This frame has no RA/DEC in its header, so the solver has no "
-                             + "starting point. Type the target name in the Find Target box below, "
-                             + "then press Plate Solve again (not Find).", Brushes.Orange);
-                return;
+                if (!useAstap)
+                {
+                    SetSolveStatus("This frame has no RA/DEC in its header, so StarFix has no "
+                                 + "starting point. Type the target name in the Find Target box below, "
+                                 + "then press Plate Solve again (not Find).", Brushes.Orange);
+                    return;
+                }
+                // ASTAP: proceed with no hint (blind solve within the FOV).
             }
-            SetSolveStatus($"No header position -- resolving '{name}' for a solve hint…", Brushes.Gray);
-            var hit = await TargetResolverService.ResolveAsync(name);
-            if (hit is null)
+            else
             {
-                SetSolveStatus($"No header position and '{name}' didn't resolve, so there's no solve "
-                             + "hint. See Tools > Diagnostics.", Brushes.Orange);
-                return;
+                SetSolveStatus($"No header position -- resolving '{name}' for a solve hint…", Brushes.Gray);
+                var hit = await TargetResolverService.ResolveAsync(name);
+                if (hit is null)
+                {
+                    if (!useAstap)
+                    {
+                        SetSolveStatus($"No header position and '{name}' didn't resolve, so there's no "
+                                     + "solve hint. See Tools > Diagnostics.", Brushes.Orange);
+                        return;
+                    }
+                    // ASTAP: proceed blind.
+                }
+                else { raHint = hit.Ra; decHint = hit.Dec; }
             }
-            raHint = hit.Ra; decHint = hit.Dec;
         }
 
         IsSolving = true;
-        SetSolveStatus("Plate solving…", Brushes.Gray);
+        SetSolveStatus(useAstap ? "Plate solving with ASTAP…" : "Plate solving with StarFix…", Brushes.Gray);
         try
         {
             string path = _currentFilePath;
-            var result = await PlateSolveService.SolveAsync(
-                path, raHint, decHint, loc.SolverExe!, loc.CatalogDir!, radiusDeg: 0.5, CancellationToken.None);
+            PlateSolveService.SolveResult result;
+            if (useAstap)
+            {
+                int shorterDim = Math.Min(_width, _height);
+                result = await PlateSolveService.SolveWithAstapAsync(
+                    path, astapExe!,
+                    string.IsNullOrWhiteSpace(cfg.AstapCatalogDir) ? null : cfg.AstapCatalogDir,
+                    raHint, decHint, cfg.AstapPixelScaleArcsec, shorterDim,
+                    radiusDeg: 0.5, CancellationToken.None);
+            }
+            else
+            {
+                result = await PlateSolveService.SolveAsync(
+                    path, raHint, decHint, loc.SolverExe!, loc.CatalogDir!, radiusDeg: 0.5, CancellationToken.None);
+            }
 
             if (!result.Ok)
             {
@@ -632,6 +719,20 @@ public partial class MainWindowViewModel : ViewModelBase
     private static readonly IBrush BarRed   = new SolidColorBrush(Color.Parse("#d0503f"));
     private static readonly IBrush BarBlue  = new SolidColorBrush(Color.Parse("#4a90d9"));
 
+    // Exposure planner (v2.3.0): set-once advice for unattended sequences. Headline = the
+    // recommended exposure; detail = the risk at best-case seeing.
+    [ObservableProperty] private string _plannerHeadlineText = "Open a frame and measure a star.";
+    [ObservableProperty] private string _plannerDetailText = "";
+    [ObservableProperty] private IBrush _plannerColor = Brushes.Gray;
+    // Mode toggle: two radio buttons bound to these (Margin is the default). Setting either updates
+    // the profile and recomputes.
+    [ObservableProperty] private bool _plannerMarginMode = true;
+    [ObservableProperty] private bool _plannerBestSeeingMode;
+    // Settings fields (bound to text boxes), persisted in the camera profile.
+    [ObservableProperty] private string _plannerMarginText = "1.5";
+    [ObservableProperty] private string _plannerBestSeeingText = "2.0";
+    [ObservableProperty] private string _plannerSafeFractionText = "70";
+
     /// <summary>Opens a single file fresh -- resets the aperture and sequence state, then
     /// auto-stretches. Use LoadDirectory to open a folder as a steppable sequence instead.</summary>
     public void LoadFile(string path)
@@ -653,12 +754,12 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>The file extensions the viewer treats as FITS, for directory scans and drag-drop.</summary>
-    private static readonly string[] FitsExtensions = [".fits", ".fit", ".fts"];
+    private static readonly string[] FitsExtensions = [".fits", ".fit", ".fts", ".fz"];   // .fz = tile-compressed (e.g. name.fits.fz)
 
     private static bool IsFitsFile(string path)
         => FitsExtensions.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant());
 
-    /// <summary>Opens every .fits/.fit/.fts file in a directory (sorted by name) as a steppable
+    /// <summary>Opens every .fits/.fit/.fts/.fz file in a directory (sorted by name) as a steppable
     /// sequence, matching the Python app's "Open Directory (Sequence)" -- resets the aperture and
     /// auto-stretches on the first frame, same as opening a single file fresh.</summary>
     public void LoadDirectory(string directory)
@@ -718,7 +819,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         if (files.Count == 0)
         {
-            InstructionText = "Nothing to open -- drop FITS files (.fits/.fit/.fts) or a folder containing them.";
+            InstructionText = "Nothing to open -- drop FITS files (.fits/.fit/.fts/.fz) or a folder containing them.";
             return;
         }
         if (files.Count == 1) { LoadFile(files[0]); return; }
@@ -808,6 +909,10 @@ public partial class MainWindowViewModel : ViewModelBase
         WcsStatusText = _wcs is null
             ? "not plate solved"
             : $"TAN{(_wcs.HasSip ? " + SIP" : "")}, {_wcs.PixelScaleArcsec:F3}\"/px";
+        // A previous image's "Solved (RMS ...)" / error line must not linger against a newly loaded
+        // frame. (#16 cleared it on a new *solve*; this clears it on a new *image*.) The WCS line
+        // above already reflects whether THIS frame carries a solution.
+        SetSolveStatus("—", Brushes.Gray);
         CursorText = "";
         SeedTargetNameFromHeader();
         SyncProfileTextFromResolved();
@@ -1197,6 +1302,11 @@ public partial class MainWindowViewModel : ViewModelBase
         GainSourceText = string.IsNullOrEmpty(_profile.GainSource) ? "manual entry" : _profile.GainSource;
         AduScaleSourceText = string.IsNullOrEmpty(_profile.AduScaleSource) ? "manual entry" : _profile.AduScaleSource;
         FullWellSourceText = string.IsNullOrEmpty(_profile.FullWellSource) ? "manual entry" : _profile.FullWellSource;
+        PlannerMarginText = _profile.PlannerMargin.ToString("0.0#");
+        PlannerBestSeeingText = _profile.PlannerBestSeeingArcsec.ToString("0.0#");
+        PlannerSafeFractionText = (_profile.PlannerSafeFraction * 100).ToString("0");
+        PlannerMarginMode = _profile.PlannerMode == PlannerMode.Margin;
+        PlannerBestSeeingMode = _profile.PlannerMode == PlannerMode.BestSeeing;
         _suppressProfileSync = false;
     }
 
@@ -1255,6 +1365,34 @@ public partial class MainWindowViewModel : ViewModelBase
         Recompute();
     }
     partial void OnTargetElectronsTextChanged(string value) { if (_suppressProfileSync) return; ApplyProfileFieldsFromText(); Recompute(); }
+
+    // ── Exposure planner settings ────────────────────────────────────────────────────────────────
+    partial void OnPlannerMarginModeChanged(bool value)
+    {
+        if (_suppressProfileSync || !value) return;
+        PlannerBestSeeingMode = false;
+        _profile.PlannerMode = PlannerMode.Margin;
+        SaveProfile(); Recompute();
+    }
+    partial void OnPlannerBestSeeingModeChanged(bool value)
+    {
+        if (_suppressProfileSync || !value) return;
+        PlannerMarginMode = false;
+        _profile.PlannerMode = PlannerMode.BestSeeing;
+        SaveProfile(); Recompute();
+    }
+    partial void OnPlannerMarginTextChanged(string value) { if (_suppressProfileSync) return; ApplyPlannerFieldsFromText(); Recompute(); }
+    partial void OnPlannerBestSeeingTextChanged(string value) { if (_suppressProfileSync) return; ApplyPlannerFieldsFromText(); Recompute(); }
+    partial void OnPlannerSafeFractionTextChanged(string value) { if (_suppressProfileSync) return; ApplyPlannerFieldsFromText(); Recompute(); }
+
+    private void ApplyPlannerFieldsFromText()
+    {
+        if (NumericParse.TryParse(PlannerMarginText, out var mg) && mg >= 1.0) _profile.PlannerMargin = mg;
+        if (NumericParse.TryParse(PlannerBestSeeingText, out var bs) && bs > 0) _profile.PlannerBestSeeingArcsec = bs;
+        if (NumericParse.TryParse(PlannerSafeFractionText, out var sf) && sf > 0)
+            _profile.PlannerSafeFraction = sf > 1.5 ? sf / 100.0 : sf;   // accept "70" or "0.70"
+        SaveProfile();
+    }
 
     private void ApplyProfileFieldsFromText()
     {
@@ -1353,9 +1491,42 @@ public partial class MainWindowViewModel : ViewModelBase
                 el > ExposureMeter.TargetHighMult * _profile.TargetElectrons ? BarBlue :
                 pct < ExposureMeter.TargetLowFrac * 100.0 ? BarAmber :
                 BarGreen;
-            SignalBarLabel = $"{el / _profile.TargetElectrons:F2}x target";
+            // Aperture SNR (sky + read + dark noise included via the measured background) beside the
+            // multiple -- lower than sqrt(electrons), and the gap shows what the background costs.
+            SignalBarLabel = result.Snr is double snrVal
+                ? $"{el / _profile.TargetElectrons:F2}x target · SNR {snrVal:F0}"
+                : $"{el / _profile.TargetElectrons:F2}x target";
         }
         else { SignalBarValue = 0; SignalBarBrush = Brushes.Gray; SignalBarLabel = "— (set gain)"; }
+
+        UpdatePlanner(result);
+    }
+
+    /// <summary>Set-and-forget exposure advice: what exposure keeps the peak under a safe fraction of
+    /// full well even after the seeing tightens later in an unattended run. Keys off the measured
+    /// frame + the planner settings; see ExposurePlanner.</summary>
+    private void UpdatePlanner(PhotometryResult result)
+    {
+        // Sky in the same electron basis as the peak (electron conversion is linear, so the
+        // peak/sky ADU ratio carries straight over).
+        double? skyE = result.PeakElectrons is double pe && result.Aperture.Peak != 0
+            ? pe * (result.Aperture.SkyMedian / result.Aperture.Peak)
+            : (double?)null;
+
+        var p = ExposurePlanner.Compute(
+            result.PeakElectrons, skyE, result.Electrons, _profile.FullWellElectrons,
+            ExposureMeter.GetExptime(_header),
+            _profile.PlannerMode, _profile.PlannerMargin, _profile.PlannerBestSeeingArcsec,
+            _wcs?.PixelScaleArcsec, _profile.PlannerSafeFraction);
+
+        PlannerHeadlineText = p.Available ? p.Headline : "Exposure planner";
+        PlannerDetailText = p.Detail;
+        PlannerColor = !p.Available ? Brushes.Gray : p.Risk switch
+        {
+            PlannerRisk.High => BarRed,
+            PlannerRisk.Moderate => BarAmber,
+            _ => BarGreen,
+        };
     }
 
     private static string StateLabel(ExposureMeterState s) => s switch
@@ -1387,6 +1558,7 @@ public partial class MainWindowViewModel : ViewModelBase
         MeterColor = Brushes.White;
         SatBarValue = 0; SatBarBrush = Brushes.Gray; SatBarLabel = "—";
         SignalBarValue = 0; SignalBarBrush = Brushes.Gray; SignalBarLabel = "—";
+        PlannerHeadlineText = "Exposure planner"; PlannerDetailText = ""; PlannerColor = Brushes.Gray;
         UpdateApertureOverlay();
     }
 

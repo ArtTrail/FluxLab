@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     {
         base.OnOpened(e);
         ShowWhatsNewIfNeeded();
+        CheckForUpdatesOnLaunch();
     }
 
     // First launch of a new version: show its Revision History notes once, then never again for
@@ -130,7 +131,7 @@ public partial class MainWindow : Window
             AllowMultiple = false,
             FileTypeFilter = new List<FilePickerFileType>
             {
-                new("FITS files") { Patterns = ["*.fits", "*.fit", "*.fts", "*.FITS", "*.FIT", "*.FTS"] },
+                new("FITS files") { Patterns = ["*.fits", "*.fit", "*.fts", "*.fz", "*.FITS", "*.FIT", "*.FTS", "*.FZ"] },
                 new("All files") { Patterns = ["*.*"] },
             },
         });
@@ -456,6 +457,13 @@ public partial class MainWindow : Window
             DiagnosticsLog.Log($"[Update] Check failed: {ex.Message}");
         }
 
+        ShowUpdateWindow(message, info);
+    }
+
+    /// <summary>Builds and shows the small, non-modal update dialog. Shared by the manual Help menu
+    /// item and the silent on-launch check (<see cref="CheckForUpdatesOnLaunch"/>).</summary>
+    private void ShowUpdateWindow(string message, UpdateInfo? info)
+    {
         Window? win = null;
         var stack = new StackPanel { Spacing = 14, Margin = new Thickness(18) };
         stack.Children.Add(new TextBlock
@@ -499,6 +507,30 @@ public partial class MainWindow : Window
             Content = stack,
         };
         win.Show(this);
+    }
+
+    /// <summary>Silent update check on startup (v2.3.0): notifies ONLY when a newer version exists.
+    /// Up-to-date and network errors stay quiet -- a launch check must never nag or block. Runs the
+    /// network call off the UI thread and shows the standard dialog back on it.</summary>
+    private void CheckForUpdatesOnLaunch()
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var info = await UpdateService.CheckAsync(AppVersion.Version);
+                if (info is null) { DiagnosticsLog.Log("[Update] Launch check: up to date."); return; }
+                DiagnosticsLog.Log($"[Update] Launch check: v{info.Version} available.");
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                    ShowUpdateWindow(
+                        $"FluxLab v{info.Version} is available.\nYou are running v{AppVersion.Version}.",
+                        info));
+            }
+            catch (Exception ex)
+            {
+                DiagnosticsLog.Log($"[Update] Launch check failed (ignored): {ex.Message}");
+            }
+        });
     }
 
     private void ShowInfoWindow(string title, Control content, int width, int height, bool resizable)

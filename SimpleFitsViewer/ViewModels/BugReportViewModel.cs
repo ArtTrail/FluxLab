@@ -16,6 +16,10 @@ public partial class BugReportViewModel : ViewModelBase
     [ObservableProperty] private string _summary      = "";
     [ObservableProperty] private string _description  = "";
     [ObservableProperty] private string _email        = "";
+    // #17: optional GitHub handle. When supplied, the worker @mentions it on the issue so the
+    // submitter is subscribed and notified when it's updated/closed. Validated server-side; a typo
+    // is ignored rather than @mentioning a stranger.
+    [ObservableProperty] private string _gitHubUser   = "";
     [ObservableProperty] private string _statusText   = "";
     [ObservableProperty] private bool   _isSubmitting = false;
     [ObservableProperty] private bool   _isSubmitted  = false;
@@ -36,7 +40,7 @@ public partial class BugReportViewModel : ViewModelBase
         StatusText   = "Submitting…";
         try
         {
-            await BugReportService.SubmitAsync(ReportType, Summary, Description, Email, Version, OsName);
+            await BugReportService.SubmitAsync(ReportType, Summary, Description, Email, Version, OsName, GitHubUser);
             IsSubmitted = true;
             StatusText  = "Thank you — your report has been submitted.";
         }

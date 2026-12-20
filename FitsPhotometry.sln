@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FitsPhotometry.Core.Tests",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SimpleFitsViewer", "SimpleFitsViewer\SimpleFitsViewer.csproj", "{C25E76C9-F47F-44CA-923F-9A91128F789E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluxLab.Cli", "FluxLab.Cli\FluxLab.Cli.csproj", "{3675D7B8-A062-4FB7-9206-FB9D80E126A7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -30,5 +32,9 @@ Global
 		{C25E76C9-F47F-44CA-923F-9A91128F789E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C25E76C9-F47F-44CA-923F-9A91128F789E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C25E76C9-F47F-44CA-923F-9A91128F789E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3675D7B8-A062-4FB7-9206-FB9D80E126A7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3675D7B8-A062-4FB7-9206-FB9D80E126A7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3675D7B8-A062-4FB7-9206-FB9D80E126A7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3675D7B8-A062-4FB7-9206-FB9D80E126A7}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

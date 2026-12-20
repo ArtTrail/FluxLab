@@ -17,6 +17,23 @@ public sealed class SolverConfig
     public string? SolverExePath { get; set; }
     public string? CatalogDir { get; set; }
 
+    // ── Solver selection (v2.3.0, #19) ───────────────────────────────────────────────────────────
+    /// <summary>Which backend Plate Solve uses: "StarFix" (directed Gaia solver, the original) or
+    /// "ASTAP" (local, self-contained). Defaults to StarFix so existing setups are unchanged.</summary>
+    public string PreferredSolver { get; set; } = "StarFix";
+
+    /// <summary>Override for the ASTAP executable (astap.exe / astap_cli / astap). Blank = auto-detect
+    /// a standard install.</summary>
+    public string? AstapExePath { get; set; }
+
+    /// <summary>Override for ASTAP's star-database folder. Blank = let ASTAP use its own install dir
+    /// (the databases normally sit next to the executable).</summary>
+    public string? AstapCatalogDir { get; set; }
+
+    /// <summary>Optional image scale (arcsec/pixel) used to give ASTAP a correct FOV hint. 0 = let
+    /// ASTAP auto-search FOV (slower, and unreliable on small/odd images).</summary>
+    public double AstapPixelScaleArcsec { get; set; }
+
     private static string Dir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpleFitsViewer");
     private static string FilePath => Path.Combine(Dir, "solver_config.json");

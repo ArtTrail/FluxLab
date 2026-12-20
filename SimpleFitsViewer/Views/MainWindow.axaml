@@ -6,7 +6,7 @@
         mc:Ignorable="d" d:DesignWidth="1080" d:DesignHeight="720"
         x:Class="SimpleFitsViewer.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="FluxLab  v2.2.2"
+        Title="FluxLab  v3.0.0"
         Icon="avares://FluxLab/Assets/FluxLab.ico"
         Width="1200" Height="780"
         Background="#1e1e2e"
@@ -476,7 +476,7 @@
                                 <Button.Flyout>
                                     <Flyout>
                                         <TextBlock MaxWidth="340" TextWrapping="Wrap"
-                                                   Text="How much signal you have collected versus your goal. The bar shows total electrons in the aperture as a percentage of Target electrons (default 100,000); the number on the right is the current multiple of target. The tick mark is 0.7x target. Green = in the good band; amber = below 0.7x, so expose longer; blue = past 3x target, where extra signal mainly costs cadence; red = the star is too faint. Aim to reach the tick without running far past it."/>
+                                                   Text="How much signal you have collected versus your goal. The bar shows total electrons in the aperture as a percentage of Target electrons (default 100,000); the numbers on the right are the current multiple of target and the measured SNR of the aperture. That SNR includes sky, read and dark noise (from the measured background), so it is lower than the photon-only sqrt(electrons) the target is based on (100,000 e- = SNR 316); the gap is what the background costs you. (The TOO FAINT warning uses a separate quick peak-vs-sky-noise check, below about 15, not this number.) The tick mark is 0.7x target. Green = in the good band; amber = below 0.7x, so expose longer; blue = past 3x target, where extra signal mainly costs cadence; red = the star is too faint. Aim to reach the tick without running far past it."/>
                                     </Flyout>
                                 </Button.Flyout>
                             </Button>
@@ -493,6 +493,53 @@
                     </Grid>
 
                     <TextBlock Text="{Binding MeterRecommendationText}" Foreground="#dddddd" TextWrapping="Wrap" Margin="0,4,0,0"/>
+
+                    <!-- Exposure Planner (v2.3.0): set-once advice for unattended sequences. -->
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,12,0,2">
+                        <TextBlock Text="Exposure Planner" FontWeight="Bold" Foreground="#66aaff" VerticalAlignment="Center"/>
+                        <Button Classes="help" Content="?" ToolTip.Tip="About the Exposure Planner">
+                            <Button.Flyout>
+                                <Flyout>
+                                    <TextBlock MaxWidth="360" TextWrapping="Wrap"
+                                               Text="Set-and-forget advice for unattended runs: the exposure that keeps the brightest pixel below a safe fraction of full well even after the seeing tightens later in the sequence -- the usual reason a set-and-left exposure drifts into saturation. Unlike the live meter (which judges the frame in front of you), it anticipates the star's core getting smaller. Measure a star, then read the recommended exposure. Needs gain and full well set. Margin mode: you state how much the peak may rise. Best-seeing mode: it derives that from your site's best seeing and the plate scale."/>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock Text="{Binding PlannerHeadlineText}" Foreground="{Binding PlannerColor}"
+                               FontWeight="Bold" FontSize="13" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding PlannerDetailText}" Foreground="#dddddd" FontSize="12"
+                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+
+                    <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,6,0,0">
+                        <RadioButton GroupName="PlannerMode" Content="Margin"
+                                     IsChecked="{Binding PlannerMarginMode}" Foreground="#cccccc"/>
+                        <RadioButton GroupName="PlannerMode" Content="Best seeing"
+                                     IsChecked="{Binding PlannerBestSeeingMode}" Foreground="#cccccc"/>
+                    </StackPanel>
+
+                    <!-- Margin mode: the rise factor directly. -->
+                    <Grid ColumnDefinitions="Auto,72,*" Margin="0,4,0,0" IsVisible="{Binding PlannerMarginMode}">
+                        <TextBlock Grid.Column="0" Text="Peak may rise up to  ×" Foreground="#cccccc" FontSize="12"
+                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox Grid.Column="1" Text="{Binding PlannerMarginText}"/>
+                    </Grid>
+
+                    <!-- Best-seeing mode: site seeing in arcsec (converted to px via plate scale). -->
+                    <Grid ColumnDefinitions="Auto,72,*" Margin="0,4,0,0" IsVisible="{Binding PlannerBestSeeingMode}">
+                        <TextBlock Grid.Column="0" Text="Best seeing (arcsec)" Foreground="#cccccc" FontSize="12"
+                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox Grid.Column="1" Text="{Binding PlannerBestSeeingText}"/>
+                        <TextBlock Grid.Column="2" Text="needs a plate scale (plate-solve, or FOCALLEN/XPIXSZ)"
+                                   Foreground="#888888" FontSize="11" VerticalAlignment="Center"
+                                   Margin="6,0,0,0" TextWrapping="Wrap"/>
+                    </Grid>
+
+                    <Grid ColumnDefinitions="Auto,72,*" Margin="0,4,0,0">
+                        <TextBlock Grid.Column="0" Text="Max peak at best seeing (%)" Foreground="#cccccc" FontSize="12"
+                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox Grid.Column="1" Text="{Binding PlannerSafeFractionText}"/>
+                    </Grid>
                 </StackPanel>
             </ScrollViewer>
         </Border>

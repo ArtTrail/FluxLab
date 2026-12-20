@@ -94,6 +94,123 @@ public static class PlateSolveService
         }
     }
 
+    /// <summary>
+    /// Solves with local ASTAP (#19), mirroring TransitLab's proven invocation: <c>-f file -r deg
+    /// -z 0 -fov deg -update [-d catalog] [-ra h -spd deg]</c>. <c>-update</c> writes the WCS into the
+    /// FITS header in place, exactly like the StarFix path, so the caller just re-reads the header
+    /// afterwards. ASTAP reads an existing header RA/DEC itself; the hint is only passed when the
+    /// frame had no position and a name was resolved.
+    /// </summary>
+    public static async Task<SolveResult> SolveWithAstapAsync(
+        string filePath, string astapExe, string? catalogDir,
+        double? raHintDeg, double? decHintDeg, double pixelScaleArcsec, int shorterDimPx,
+        double radiusDeg, CancellationToken ct)
+    {
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var psi = new ProcessStartInfo
+        {
+            FileName = astapExe,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add("-f"); psi.ArgumentList.Add(filePath);
+        psi.ArgumentList.Add("-r"); psi.ArgumentList.Add(radiusDeg.ToString("F3", ci));
+        psi.ArgumentList.Add("-z"); psi.ArgumentList.Add("0");
+
+        // FOV hint = shorter image dimension × pixel scale, in degrees. A correct FOV is what makes
+        // ASTAP reliable; "0" (auto) is a last resort that can mis-solve small images.
+        string fovArg = "0";
+        if (pixelScaleArcsec > 0 && shorterDimPx > 0)
+            fovArg = (shorterDimPx * pixelScaleArcsec / 3600.0).ToString("F4", ci);
+        psi.ArgumentList.Add("-fov"); psi.ArgumentList.Add(fovArg);
+        psi.ArgumentList.Add("-update");
+
+        if (!string.IsNullOrWhiteSpace(catalogDir) && System.IO.Directory.Exists(catalogDir))
+        {
+            psi.ArgumentList.Add("-d"); psi.ArgumentList.Add(catalogDir);
+        }
+        // ASTAP: -ra in HOURS, -spd = south polar distance = dec + 90 (degrees).
+        if (raHintDeg is { } raDeg && decHintDeg is { } decDeg)
+        {
+            psi.ArgumentList.Add("-ra"); psi.ArgumentList.Add((raDeg / 15.0).ToString("F6", ci));
+            psi.ArgumentList.Add("-spd"); psi.ArgumentList.Add((decDeg + 90.0).ToString("F6", ci));
+        }
+
+        DiagnosticsLog.Log($"[PlateSolve/ASTAP] {astapExe} -f \"{filePath}\" -r {radiusDeg:F3} -z 0 "
+                         + $"-fov {fovArg} -update"
+                         + (raHintDeg is { } rr ? $" -ra {rr / 15.0:F4} -spd {decHintDeg + 90:F4}" : "")
+                         + (!string.IsNullOrWhiteSpace(catalogDir) ? $" -d \"{catalogDir}\"" : ""));
+
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        try
+        {
+            using var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            proc.OutputDataReceived += (_, e) => { if (e.Data is not null) stdout.AppendLine(e.Data); };
+            proc.ErrorDataReceived += (_, e) => { if (e.Data is not null) stderr.AppendLine(e.Data); };
+
+            if (!proc.Start())
+                return new SolveResult(false, null, null, null, 0, null, "Could not start ASTAP.");
+
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+            try { await proc.WaitForExitAsync(ct); }
+            catch (OperationCanceledException)
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
+                return new SolveResult(false, null, null, null, 0, null, "Cancelled.");
+            }
+
+            string outText = (stdout + "\n" + stderr).Trim();
+            foreach (var line in outText.Split('\n'))
+                if (line.Trim().Length > 0) DiagnosticsLog.Log($"[PlateSolve/ASTAP] {line.Trim()}");
+
+            if (proc.ExitCode == 0)
+            {
+                DiagnosticsLog.Log("[PlateSolve/ASTAP] solved: WCS written to the FITS header.");
+                return new SolveResult(true, null, null, null, 0, null,
+                    "ASTAP solved: WCS written to the frame.");
+            }
+
+            // ASTAP writes a .ini next to the file with PLTSOLVD and an error line on failure.
+            string detail = ReadAstapIniError(filePath);
+            if (detail.Length == 0)
+            {
+                var lines = outText.Split('\n');
+                detail = lines.Length > 0 ? lines[^1].Trim() : "";
+            }
+            string msg = detail.Length > 0
+                ? $"ASTAP didn't solve: {detail}"
+                : "ASTAP didn't solve (no solution found). See Tools > Diagnostics.";
+            return new SolveResult(false, null, null, null, 0, null, msg);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsLog.LogException("Running ASTAP", ex);
+            return new SolveResult(false, null, null, null, 0, null, $"ASTAP error: {ex.Message}");
+        }
+    }
+
+    private static string ReadAstapIniError(string fitsPath)
+    {
+        try
+        {
+            var ini = System.IO.Path.ChangeExtension(fitsPath, ".ini");
+            if (!System.IO.File.Exists(ini)) return "";
+            foreach (var l in System.IO.File.ReadAllLines(ini))
+            {
+                var t = l.Trim();
+                if (t.StartsWith("WARNING", StringComparison.OrdinalIgnoreCase) ||
+                    t.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase))
+                    return t;
+            }
+        }
+        catch { /* best effort */ }
+        return "";
+    }
+
     private static SolveResult ParseJson(string stdout, string stderrForContext)
     {
         // The solver prints one JSON line; be tolerant of any leading progress text by scanning for

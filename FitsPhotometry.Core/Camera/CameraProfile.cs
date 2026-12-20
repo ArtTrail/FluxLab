@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using FitsPhotometry.Core.Meter;
 
 namespace FitsPhotometry.Core.Camera;
 
@@ -50,6 +51,29 @@ public sealed class CameraProfile
     /// 100,000 -- the point past which photon noise from the target star is usually no longer
     /// the dominant error source in ground-based differential photometry.</summary>
     public double TargetElectrons { get; set; } = 100_000;
+
+    // ── Exposure planner settings (v2.3.0) ───────────────────────────────────────────────────────
+    // The planner answers a different question than the live meter: "what exposure stays safe all
+    // night even when the seeing tightens after I leave?" It keys off BEST-case seeing, because a
+    // single spot-check is taken in whatever seeing happens at that moment. See ExposurePlanner.
+
+    /// <summary>How the planner derives the peak-concentration headroom. Margin = the user states a
+    /// factor directly ("peak may rise up to Nx"); BestSeeing = derived from the site's best seeing
+    /// vs the measured frame. Margin is the default: it needs no site characterization.</summary>
+    public PlannerMode PlannerMode { get; set; } = PlannerMode.Margin;
+
+    /// <summary>Margin mode: the factor the peak may rise by as the core tightens (>= 1). Default
+    /// 1.5 (peak may climb 50%), deliberately generous because measured peaks rise somewhat faster
+    /// than FWHM^2 alone predicts (sub-pixel sampling + flux scatter).</summary>
+    public double PlannerMargin { get; set; } = 1.5;
+
+    /// <summary>Best-seeing mode: the tightest FWHM the site realistically delivers, in arcsec.
+    /// Converted to pixels via the frame's plate scale.</summary>
+    public double PlannerBestSeeingArcsec { get; set; } = 2.0;
+
+    /// <summary>The fraction of full well the peak must stay under at best-case seeing. Default
+    /// 0.70 -- below the live meter's 85% near-saturation line, since this is the worst case.</summary>
+    public double PlannerSafeFraction { get; set; } = 0.70;
 
     public static CameraProfile LoadFromJson(string path)
     {

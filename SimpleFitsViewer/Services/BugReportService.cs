@@ -29,10 +29,12 @@ public static class BugReportService
 
     public static async Task SubmitAsync(
         string type, string summary, string description,
-        string email, string version, string os,
+        string email, string version, string os, string githubUser = "",
         CancellationToken ct = default)
     {
-        var payload = JsonSerializer.Serialize(new { repo = RepoName, type, summary, description, email, version, os });
+        // github_user is optional; the Worker validates it and @mentions the submitter (see #17).
+        var payload = JsonSerializer.Serialize(
+            new { repo = RepoName, type, summary, description, email, version, os, github_user = githubUser });
 
         var req = new HttpRequestMessage(HttpMethod.Post, WorkerUrl)
         {

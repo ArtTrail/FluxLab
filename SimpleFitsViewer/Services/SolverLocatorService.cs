@@ -34,6 +34,50 @@ public static class SolverLocatorService
     public static Location Locate(SolverConfig cfg)
         => new(FindSolverExe(cfg), FindCatalogDir(cfg));
 
+    // ── ASTAP (v2.3.0, #19) ──────────────────────────────────────────────────────────────────────
+    /// <summary>The ASTAP executable to use: an explicit override verbatim (so a bad path shows as
+    /// "not found" rather than silently falling back), else a standard install location.</summary>
+    public static string? FindAstapExe(SolverConfig cfg)
+    {
+        if (!string.IsNullOrWhiteSpace(cfg.AstapExePath))
+            return cfg.AstapExePath;
+        foreach (var p in AstapCandidatePaths())
+            if (File.Exists(p)) return p;
+        return null;
+    }
+
+    public static bool AstapFound(SolverConfig cfg)
+    {
+        var exe = FindAstapExe(cfg);
+        return exe is not null && File.Exists(exe);
+    }
+
+    private static System.Collections.Generic.IEnumerable<string> AstapCandidatePaths()
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            var pfx86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            // CLI build first (headless, no GUI window), then the GUI exe which also solves with -update.
+            yield return Path.Combine(pf, "astap", "astap_cli.exe");
+            yield return Path.Combine(pf, "astap", "astap.exe");
+            yield return Path.Combine(pfx86, "astap", "astap_cli.exe");
+            yield return Path.Combine(pfx86, "astap", "astap.exe");
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            yield return "/Applications/ASTAP.app/Contents/MacOS/astap";
+            yield return "/Applications/astap.app/Contents/MacOS/astap";
+        }
+        else
+        {
+            yield return "/opt/astap/astap_cli";
+            yield return "/opt/astap/astap";
+            yield return "/usr/bin/astap";
+            yield return "/usr/local/bin/astap";
+        }
+    }
+
     private static string? FindSolverExe(SolverConfig cfg)
     {
         // An explicit override is authoritative: return it verbatim, existing or not, and let

@@ -139,13 +139,31 @@ public static class ExposureMeter
         {
             if (electrons < TargetLowFrac * targetE)
             {
-                double? ratio = electrons > 0 ? targetE / electrons : null;
+                double? ratioSignal = electrons > 0 ? targetE / electrons : null;
+
+                // Saturation governs: reaching the electron target scales the peak by the same
+                // factor. If that would push the peak past the near-saturation line, this target is
+                // bright enough that saturation -- not signal -- is the real limit, so do NOT advise
+                // increasing into a clipped frame (the old behaviour: it would happily suggest an
+                // exposure the meter itself then flags NEAR SATURATION, and that contradicted the
+                // planner). ratioSatCap is the increase that just reaches the warn line.
+                double? ratioSatCap = satPct is > 0 ? SaturationWarnPct / satPct.Value : null;
+                if (ratioSignal is { } rs && ratioSatCap is { } rc && rs > rc)
+                {
+                    return new ExposureMeterResult(
+                        ExposureMeterState.LowSignal,
+                        $"{electrons.Value:N0} e- vs {targetE.Value:N0} target; {satPct!.Value:F0}% of {satBasis}",
+                        "Can't reach the signal target without saturating this bright target -- keep it "
+                            + "below saturation instead (the signal you have here is already good).",
+                        null, electrons, targetE, satPct, satBasis);
+                }
+
                 string satNote = satPct is not null ? $"; {satPct.Value:F0}% of {satBasis}, room to grow" : "";
                 return new ExposureMeterResult(
                     ExposureMeterState.LowSignal,
                     $"{electrons.Value:N0} e- vs {targetE.Value:N0} target{satNote}",
-                    $"Increase exposure{SuggestText(ratio)}.",
-                    SuggestedSeconds(ratio), electrons, targetE, satPct, satBasis);
+                    $"Increase exposure{SuggestText(ratioSignal)}.",
+                    SuggestedSeconds(ratioSignal), electrons, targetE, satPct, satBasis);
             }
             if (electrons > TargetHighMult * targetE)
             {

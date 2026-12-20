@@ -45,8 +45,12 @@ public class PhotometryEngineTests
         Assert.NotNull(result);
         Assert.Equal(479.1, result!.Electrons!.Value, 1);
         Assert.Equal(ExposureMeterState.LowSignal, result.Meter.State);
-        Assert.NotNull(result.Meter.SuggestedExposureSeconds);
-        Assert.Equal(3131.0, result.Meter.SuggestedExposureSeconds!.Value, 0);
+        // Saturation-aware advice (v2.3.0): this degenerate single-pixel grid's "star" is already at
+        // ~23% of the ADC ceiling, so reaching the 100k e- target (x200+) would clip its peak hard.
+        // The meter now correctly declines to suggest that increase (it used to suggest ~3131s,
+        // which was the clip-into-saturation bug). The genuine increase path -- a faint star with
+        // real headroom -- is covered by LowSignal_StillSuggestsIncrease_WhenHeadroomAllows.
+        Assert.Null(result.Meter.SuggestedExposureSeconds);
     }
 
     [Fact]
@@ -116,5 +120,40 @@ public class PhotometryEngineTests
         var result = PhotometryEngine.Analyze(pixels, 10, 10, header, aperture, profile);
         Assert.NotNull(result);
         Assert.True(result!.Meter.State is ExposureMeterState.Good or ExposureMeterState.LowSignal);
+    }
+
+    // ── Saturation governs over the signal target (the two-recommendation reconciliation) ──────────
+    private static ApertureResult Ap(double peakAdu, double skyAdu = 848, double skySigma = 95) =>
+        new(NAperturePixels: 78, SkyMedian: skyAdu, SkySigma: skySigma, RawSum: 0, SubSum: 0, Peak: peakAdu);
+
+    [Fact]
+    public void LowSignal_DoesNotSuggestIncreasingIntoSaturation()
+    {
+        // 61% of full well now, 0.69x the e- target. Reaching the target (x1.45) would push the
+        // peak to ~88% -> past the 85% warn line, so the meter must NOT suggest an increase; it
+        // should say saturation is the limit and give no increase number. (The real TOI-4463 case.)
+        var header = Header(("BITPIX", "16"), ("EXPTIME", "40.0"));
+        var profile = new CameraProfile { FullWellElectrons = 4131, TargetElectrons = 100_000 };
+        var m = ExposureMeter.Evaluate(Ap(peakAdu: 40000), peakElectrons: 0.61 * 4131,
+            electrons: 69_000, header, profile);
+
+        Assert.Equal(ExposureMeterState.LowSignal, m.State);
+        Assert.Null(m.SuggestedExposureSeconds);                 // no "increase to Ns" into saturation
+        Assert.Contains("without saturating", m.Recommendation);
+    }
+
+    [Fact]
+    public void LowSignal_StillSuggestsIncrease_WhenHeadroomAllows()
+    {
+        // 20% of full well, 0.40x target. Reaching the target (x2.5) only lands at ~50% -> safe, so
+        // the normal "increase" advice (with a number) still applies.
+        var header = Header(("BITPIX", "16"), ("EXPTIME", "40.0"));
+        var profile = new CameraProfile { FullWellElectrons = 4131, TargetElectrons = 100_000 };
+        var m = ExposureMeter.Evaluate(Ap(peakAdu: 13000), peakElectrons: 0.20 * 4131,
+            electrons: 40_000, header, profile);
+
+        Assert.Equal(ExposureMeterState.LowSignal, m.State);
+        Assert.Equal(100.0, m.SuggestedExposureSeconds!.Value, 0);   // 40s * (100000/40000)
+        Assert.Contains("Increase", m.Recommendation);
     }
 }

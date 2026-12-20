@@ -43,6 +43,14 @@
                 <TextBox Text="{Binding Email}" Watermark="your@email.com" IsEnabled="{Binding !IsSubmitted}"/>
             </StackPanel>
 
+            <StackPanel Spacing="4">
+                <TextBlock Text="GitHub username  (optional)" FontWeight="SemiBold"/>
+                <TextBox Text="{Binding GitHubUser}" Watermark="e.g. your-handle (to be @mentioned and notified)"
+                         IsEnabled="{Binding !IsSubmitted}"/>
+                <TextBlock Classes="hint" TextWrapping="Wrap"
+                           Text="If you have a GitHub account, add your username to be @mentioned on the issue, so you're notified when it's updated or closed."/>
+            </StackPanel>
+
             <StackPanel Orientation="Horizontal" Spacing="20">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                     <TextBlock Classes="hint" Text="Version:"/>

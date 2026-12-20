@@ -19,7 +19,7 @@
 ; AppVersion.Version on every release.
 
 #define MyAppName "FluxLab"
-#define MyAppVersion "2.2.2"
+#define MyAppVersion "3.0.0"
 #define MyAppPublisher "Art Trail"
 #define MyAppURL "https://github.com/ArtTrail/FluxLab"
 #define MyAppExeName "FluxLab.exe"
