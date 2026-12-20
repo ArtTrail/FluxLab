@@ -579,10 +579,41 @@ public partial class MainWindowViewModel : ViewModelBase
             double ra = hit.Ra, dec = hit.Dec;
             string pmNote;
             double? frameEpoch = Astrometry.TryGetObservationEpochJyear(_header);
-            if (hit.PmRaMasPerYr is { } pmRa && hit.PmDecMasPerYr is { } pmDec && frameEpoch is { } epoch)
+
+            // #27: proper motion from the target's own Gaia DR3 counterpart (VariLab #61 method).
+            // The catalogue star stays the anchor -- it is only shifted by Gaia's PM, never moved
+            // to the Gaia position -- so a mismatch can't relocate the target. Falls back to the
+            // catalogue's own PM (NEA/SIMBAD) when Gaia has no match or no PM.
+            double? pmRaUse = hit.PmRaMasPerYr, pmDecUse = hit.PmDecMasPerYr;
+            string pmFrom = hit.Source;
+            string gaiaNote = "";
+            if (frameEpoch is not null)
+            {
+                SetTargetStatus($"Found {hit.MatchedName} ({hit.Source}) -- checking Gaia DR3 for its proper motion…", Brushes.Gray);
+                var cone = await GaiaProperMotionService.ConeAsync(hit.Ra, hit.Dec);
+                var m = cone is null ? null : GaiaTargetMatch.Match(cone, hit.Ra, hit.Dec, hit.EpochJyear, hit.Mag);
+                if (m is { } gm && gm.Source.PmRa is double gpr && gm.Source.PmDec is double gpd)
+                {
+                    pmRaUse = gpr; pmDecUse = gpd; pmFrom = "Gaia DR3";
+                    DiagnosticsLog.Log($"[FindTarget] Gaia DR3 {gm.Source.SourceId}: G={gm.Source.GMag:F2}, "
+                                     + $"{gm.SepArcsec:F2}\" from the catalogue position at J{hit.EpochJyear:F1}, "
+                                     + $"pm=({gpr:F2}, {gpd:F2}) mas/yr"
+                                     + (hit.Mag is double cm ? $"; catalogue {hit.MagBand} {cm:F2}" : ""));
+                }
+                else
+                {
+                    gaiaNote = cone is null ? " (Gaia DR3 unreachable)"
+                             : m is null ? " (no Gaia DR3 match)" : " (Gaia DR3 match has no proper motion)";
+                    DiagnosticsLog.Log($"[FindTarget] Gaia DR3: {gaiaNote.Trim(' ', '(', ')')} -- "
+                                     + $"falling back to {hit.Source}'s proper motion ({(hit.PmRaMasPerYr is null ? "none" : "listed")}).");
+                }
+            }
+
+            if (pmRaUse is { } pmRa && pmDecUse is { } pmDec && frameEpoch is { } epoch)
             {
                 (ra, dec) = Astrometry.ApplyProperMotion(ra, dec, pmRa, pmDec, hit.EpochJyear, epoch);
-                pmNote = $"proper motion applied, J{hit.EpochJyear:F1} -> {epoch:F2}";
+                double shift = GaiaTargetMatch.SeparationArcsec(hit.Ra, hit.Dec, ra, dec);
+                pmNote = $"proper motion from {pmFrom}{gaiaNote}, J{hit.EpochJyear:F1} -> {epoch:F2}, {shift:F1}\"";
             }
             else if (frameEpoch is null)
             {
@@ -592,7 +623,7 @@ public partial class MainWindowViewModel : ViewModelBase
             else
             {
                 pmNote = $"J{hit.EpochJyear:F1} position, no proper-motion correction "
-                       + $"({hit.Source} lists no proper motion)";
+                       + $"({hit.Source} lists none{gaiaNote})";
             }
 
             var (px, py) = _wcs.WorldToPixel(ra, dec);

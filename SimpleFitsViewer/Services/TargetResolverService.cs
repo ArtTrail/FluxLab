@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
@@ -55,7 +56,8 @@ public static class TargetResolverService
     /// </summary>
     public record ResolveResult(
         double Ra, double Dec, string Source, string MatchedName,
-        double EpochJyear, double? PmRaMasPerYr = null, double? PmDecMasPerYr = null);
+        double EpochJyear, double? PmRaMasPerYr = null, double? PmDecMasPerYr = null,
+        double? Mag = null, string? MagBand = null);   // #27: for the Gaia match's magnitude sanity check
 
     public static async Task<ResolveResult?> ResolveAsync(
         string name, IProgress<string>? progress = null, CancellationToken ct = default)
@@ -121,9 +123,13 @@ public static class TargetResolverService
             string matched = obj.TryGetProperty("Name", out var nameEl) ? nameEl.GetString() ?? name : name;
             double? pmRa = StringNumber(obj, "ProperMotionRA");
             double? pmDec = StringNumber(obj, "ProperMotionDec");
+            // MaxMag is quoted with its band, e.g. "12.27 V" -- take the number (brightest state).
+            double? mag = obj.TryGetProperty("MaxMag", out var mm) && mm.ValueKind == JsonValueKind.String
+                && double.TryParse((mm.GetString() ?? "").Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(),
+                                   NumberStyles.Float, CultureInfo.InvariantCulture, out var mv) ? mv : null;
             DiagnosticsLog.Log($"[TargetResolver] VSX: '{name}' -> resolved as '{matched}', "
-                             + $"RA={ra:F6} Dec={dec:F6} (J2000), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr");
-            return new ResolveResult(ra, dec, "VSX", matched, 2000.0, pmRa, pmDec);
+                             + $"RA={ra:F6} Dec={dec:F6} (J2000), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr, max mag {Fmt(mag)}");
+            return new ResolveResult(ra, dec, "VSX", matched, 2000.0, pmRa, pmDec, mag, "VSX max");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -135,7 +141,7 @@ public static class TargetResolverService
     private static async Task<ResolveResult?> TryNeaAsync(string name, CancellationToken ct)
     {
         string escaped = name.Replace("'", "''");
-        string adql = "SELECT pl_name,hostname,ra,dec,sy_pmra,sy_pmdec FROM pscomppars " +
+        string adql = "SELECT pl_name,hostname,ra,dec,sy_pmra,sy_pmdec,sy_gaiamag FROM pscomppars " +
                       $"WHERE hostname = '{escaped}' OR pl_name = '{escaped}'";
         string url = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?" +
                      $"query={Uri.EscapeDataString(adql)}&format=json";
@@ -163,9 +169,10 @@ public static class TargetResolverService
             string matched = first.TryGetProperty("pl_name", out var pn) ? pn.GetString() ?? name : name;
             double? pmRa = Number(first, "sy_pmra");
             double? pmDec = Number(first, "sy_pmdec");
+            double? gmag = Number(first, "sy_gaiamag");
             DiagnosticsLog.Log($"[TargetResolver] NEA: '{name}' -> resolved as '{matched}', "
-                             + $"RA={ra:F6} Dec={dec:F6} (J2015.5), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr");
-            return new ResolveResult(ra, dec, "NEA", matched, 2015.5, pmRa, pmDec);
+                             + $"RA={ra:F6} Dec={dec:F6} (J2015.5), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr, G {Fmt(gmag)}");
+            return new ResolveResult(ra, dec, "NEA", matched, 2015.5, pmRa, pmDec, gmag, "G");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -177,8 +184,9 @@ public static class TargetResolverService
     private static async Task<ResolveResult?> TrySimbadAsync(string name, CancellationToken ct)
     {
         string escaped = name.Replace("'", "''");
-        string adql = "SELECT basic.main_id, basic.ra, basic.dec, basic.pmra, basic.pmdec FROM basic " +
+        string adql = "SELECT basic.main_id, basic.ra, basic.dec, basic.pmra, basic.pmdec, allfluxes.G, allfluxes.V FROM basic " +
                       "JOIN ident ON ident.oidref = basic.oid " +
+                      "LEFT JOIN allfluxes ON allfluxes.oidref = basic.oid " +
                       $"WHERE ident.id = '{escaped}'";
         string url = "https://simbad.u-strasbg.fr/simbad/sim-tap/sync?" +
                      $"request=doQuery&lang=adql&format=json&query={Uri.EscapeDataString(adql)}";
@@ -208,9 +216,11 @@ public static class TargetResolverService
             // TAP nulls come back as JSON null, so these are only read when actually numeric.
             double? pmRa = row.GetArrayLength() > 3 && row[3].ValueKind == JsonValueKind.Number ? row[3].GetDouble() : null;
             double? pmDec = row.GetArrayLength() > 4 && row[4].ValueKind == JsonValueKind.Number ? row[4].GetDouble() : null;
+            double? g = row.GetArrayLength() > 5 && row[5].ValueKind == JsonValueKind.Number ? row[5].GetDouble() : null;
+            double? v = row.GetArrayLength() > 6 && row[6].ValueKind == JsonValueKind.Number ? row[6].GetDouble() : null;
             DiagnosticsLog.Log($"[TargetResolver] SIMBAD: '{name}' -> resolved as '{matched}', "
-                             + $"RA={ra:F6} Dec={dec:F6} (J2000), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr");
-            return new ResolveResult(ra, dec, "SIMBAD", matched, 2000.0, pmRa, pmDec);
+                             + $"RA={ra:F6} Dec={dec:F6} (J2000), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr, G {Fmt(g)} V {Fmt(v)}");
+            return new ResolveResult(ra, dec, "SIMBAD", matched, 2000.0, pmRa, pmDec, g ?? v, g is not null ? "G" : v is not null ? "V" : null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
