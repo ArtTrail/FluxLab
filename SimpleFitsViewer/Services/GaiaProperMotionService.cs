@@ -74,6 +74,45 @@ public static class GaiaProperMotionService
         return null;
     }
 
+    /// <summary>#35: one Gaia DR3 source by its source_id (ESA, then IRSA). Null if neither
+    /// archive answers or the ID does not exist; logged either way.</summary>
+    public static async Task<GaiaSource?> ByIdAsync(long sourceId, CancellationToken ct = default)
+    {
+        foreach (var (url, table) in Endpoints)
+        {
+            string host = new Uri(url).Host;
+            string adql = string.Create(CultureInfo.InvariantCulture,
+                $"SELECT source_id, ra, dec, pmra, pmdec, phot_g_mean_mag, ref_epoch FROM {table} WHERE source_id = {sourceId}");
+            try
+            {
+                var form = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["REQUEST"] = "doQuery", ["LANG"] = "ADQL", ["FORMAT"] = "csv", ["QUERY"] = adql,
+                });
+                using var resp = await Http.PostAsync(url, form, ct);
+                string body = await resp.Content.ReadAsStringAsync(ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    DiagnosticsLog.Log($"[Gaia] {host}: HTTP {(int)resp.StatusCode} -- {Trunc(body)}");
+                    continue;
+                }
+                var list = ParseCsv(body);
+                if (list is null)
+                {
+                    DiagnosticsLog.Log($"[Gaia] {host}: unexpected reply -- {Trunc(body)}");
+                    continue;
+                }
+                DiagnosticsLog.Log($"[Gaia] {host}: source_id {sourceId} -> {(list.Count == 0 ? "no such source" : "found")}.");
+                return list.Count > 0 ? list[0] : null;     // a clean "no such ID" is an answer, not a failover
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                DiagnosticsLog.Log($"[Gaia] {host}: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        return null;
+    }
+
     /// <summary>CSV with a header row naming the columns; null if the header is not what was asked for.</summary>
     internal static List<GaiaSource>? ParseCsv(string csv)
     {

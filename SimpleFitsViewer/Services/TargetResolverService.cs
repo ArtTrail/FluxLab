@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using FitsPhotometry.Core.Fits;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
@@ -12,6 +14,18 @@ namespace SimpleFitsViewer.Services;
 /// Resolves a target name to sky coordinates by querying, in order: AAVSO VSX (variable stars),
 /// then the NASA Exoplanet Archive (host star or planet name), then SIMBAD (general objects, via
 /// its identifier-alias table so any known alias works, not only the primary designation).
+///
+/// #35: identifiers with an owner go there first -- TOI-nnnn and TIC nnnn to the TESS Input
+/// Catalog, "Gaia DR3 nnnn" to the Gaia archive -- and a typed RA/Dec needs no catalogue. The user
+/// can also force one catalogue (<see cref="TargetCatalog"/>). ExoFOP-TESS also resolves most star
+/// names, but it is not in the automatic name chain: it takes ~27 s to answer "not found"
+/// (measured 2026-12-20; hits take 3-9 s), so every misspelt name would wait that long.
+///
+/// TIC positions come from MAST, NOT from ExoFOP's page. Measured 2026-12-20: ExoFOP (and the
+/// Exoplanet Archive TOI table) show the TIC's RA_orig/Dec_orig, which are quoted at the epoch of
+/// whichever catalogue supplied the star -- J2015.5 for Gaia DR2 stars, but Vega's is a 2MASS
+/// position. MAST's TIC ra/dec are the same stars carried to J2000 by their proper motion: against
+/// Gaia DR3 propagated back to J2000 they agree to 0.001" (HD 189733, TOI-4479) and 0.007" (RR Lyr).
 ///
 /// Ported from VariLab's service of the same name rather than rewritten, so the hard-won details
 /// come with it:
@@ -32,6 +46,25 @@ namespace SimpleFitsViewer.Services;
 public static class TargetResolverService
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    /// <summary>For the #35 sources (ExoFOP, MAST), which are asked with a named client.</summary>
+    private static readonly HttpClient HttpUa = CreateUaClient();
+    private static HttpClient CreateUaClient()
+    {
+        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(40) };   // ExoFOP's "not found" takes ~27 s
+        h.DefaultRequestHeaders.UserAgent.ParseAdd($"FluxLab/{AppVersion.Version}");
+        return h;
+    }
+
+    /// <summary>#35: which catalogue Find Target searches. Auto routes by the identifier's form.</summary>
+    public enum TargetCatalog { Auto, Vsx, ExoplanetArchive, ExofopTess, Simbad, GaiaDr3 }
+
+    /// <summary>Display names, in <see cref="TargetCatalog"/> order.</summary>
+    public static readonly string[] CatalogNames =
+        ["Auto", "AAVSO VSX", "NASA Exoplanet Archive", "ExoFOP-TESS (TOI / TIC)", "SIMBAD", "Gaia DR3 (source ID)"];
+
+    /// <summary>The outcome of a lookup: the hit (or null) and, for the message, what was searched.</summary>
+    public record ResolveAttempt(ResolveResult? Hit, string Tried);
 
     /// <summary>
     /// A resolved position, tagged with the reference epoch its coordinates are quoted at and its
@@ -57,28 +90,193 @@ public static class TargetResolverService
     public record ResolveResult(
         double Ra, double Dec, string Source, string MatchedName,
         double EpochJyear, double? PmRaMasPerYr = null, double? PmDecMasPerYr = null,
-        double? Mag = null, string? MagBand = null);   // #27: for the Gaia match's magnitude sanity check
+        double? Mag = null, string? MagBand = null,    // #27: for the Gaia match's magnitude sanity check
+        bool TypedPosition = false);                   // #35: entered as RA/Dec -- used exactly as typed
 
-    public static async Task<ResolveResult?> ResolveAsync(
-        string name, IProgress<string>? progress = null, CancellationToken ct = default)
+    public static async Task<ResolveAttempt> ResolveAsync(
+        string name, TargetCatalog catalog = TargetCatalog.Auto,
+        IProgress<string>? progress = null, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(name)) return null;
-        name = name.Trim();
+        if (string.IsNullOrWhiteSpace(name)) return new ResolveAttempt(null, "nothing");
+        var q = TargetQuery.Parse(name);
 
-        progress?.Report("Trying AAVSO VSX…");
-        var vsx = await TryVsxAsync(name, ct);
-        if (vsx is not null) return vsx;
+        // A typed position needs no catalogue, whichever one is selected.
+        if (q.Kind == TargetQueryKind.Coordinates)
+        {
+            DiagnosticsLog.Log($"[TargetResolver] '{q.Text}' read as a typed position RA={q.Ra:F6} Dec={q.Dec:F6}.");
+            return new ResolveAttempt(new ResolveResult(q.Ra!.Value, q.Dec!.Value, "typed position", q.Text,
+                                                        2000.0, TypedPosition: true), "typed position");
+        }
 
-        progress?.Report("Not in VSX — trying NASA Exoplanet Archive…");
-        var nea = await TryNeaAsync(name, ct);
-        if (nea is not null) return nea;
+        var steps = new List<(string Label, Func<Task<ResolveResult?>> Run)>();
+        void Add(TargetCatalog c)
+        {
+            switch (c)
+            {
+                case TargetCatalog.Vsx: steps.Add(("AAVSO VSX", () => TryVsxAsync(q.Text, ct))); break;
+                case TargetCatalog.ExoplanetArchive: steps.Add(("NASA Exoplanet Archive", () => TryNeaAsync(q.Text, ct))); break;
+                case TargetCatalog.Simbad: steps.Add(("SIMBAD", () => TrySimbadAsync(q.Text, ct))); break;
+                case TargetCatalog.ExofopTess: steps.Add(("ExoFOP-TESS / TIC", () => TryTessAsync(q, ct))); break;
+                case TargetCatalog.GaiaDr3: steps.Add(("Gaia DR3", () => TryGaiaIdAsync(q, ct))); break;
+            }
+        }
 
-        progress?.Report("Not in NEA — trying SIMBAD…");
-        var simbad = await TrySimbadAsync(name, ct);
-        if (simbad is not null) return simbad;
+        if (catalog != TargetCatalog.Auto)
+        {
+            if (catalog == TargetCatalog.GaiaDr3 && q.Kind != TargetQueryKind.GaiaDr3)
+            {
+                DiagnosticsLog.Log($"[TargetResolver] Gaia DR3 selected but '{q.Text}' is not a Gaia DR3 source ID.");
+                return new ResolveAttempt(null, "Gaia DR3, which needs a source ID such as 'Gaia DR3 1841177820379504768'");
+            }
+            Add(catalog);
+        }
+        else
+        {
+            switch (q.Kind)
+            {
+                case TargetQueryKind.Toi:      // unconfirmed TOIs are only in the TESS lists
+                    Add(TargetCatalog.ExofopTess); Add(TargetCatalog.ExoplanetArchive); Add(TargetCatalog.Simbad); break;
+                case TargetQueryKind.Tic:
+                    Add(TargetCatalog.ExofopTess); Add(TargetCatalog.Simbad); break;
+                case TargetQueryKind.GaiaDr3:
+                    Add(TargetCatalog.GaiaDr3); Add(TargetCatalog.Simbad); break;
+                default:
+                    Add(TargetCatalog.Vsx); Add(TargetCatalog.ExoplanetArchive); Add(TargetCatalog.Simbad); break;
+            }
+        }
 
-        DiagnosticsLog.Log($"[TargetResolver] '{name}' not resolved by VSX, NEA, or SIMBAD.");
-        return null;
+        var tried = new List<string>();
+        foreach (var (label, run) in steps)
+        {
+            progress?.Report(tried.Count == 0 ? $"Trying {label}…" : $"Not in {tried[^1]} — trying {label}…");
+            tried.Add(label);
+            var hit = await run();
+            if (hit is not null) return new ResolveAttempt(hit, string.Join(", ", tried));
+        }
+        string list = tried.Count <= 1 ? string.Join("", tried)
+                    : string.Join(", ", tried.Take(tried.Count - 1)) + " or " + tried[^1];
+        DiagnosticsLog.Log($"[TargetResolver] '{q.Text}' not resolved by {list}.");
+        return new ResolveAttempt(null, list);
+    }
+
+    // ---- #35: TESS Input Catalog (ExoFOP-TESS for the name, MAST for the J2000 position) ----
+
+    private static async Task<ResolveResult?> TryTessAsync(TargetQuery q, CancellationToken ct)
+    {
+        long? tic = q.Kind == TargetQueryKind.Tic ? q.Id : await ExofopTicAsync(q.Text, ct);
+        if (tic is null) return null;
+        var hit = await MastTicAsync(tic.Value, ct, followDuplicate: true);
+        if (hit is null) return null;
+        string matched = q.Kind == TargetQueryKind.Tic ? $"TIC {tic}" : $"{q.Text} (TIC {tic})";
+        string source = q.Kind == TargetQueryKind.Tic ? "TIC via MAST" : "ExoFOP-TESS, TIC via MAST";
+        return hit with { MatchedName = matched, Source = source };
+    }
+
+    /// <summary>ExoFOP-TESS's target page resolves a TOI, TIC or star name to its TIC number. It
+    /// answers HTTP 200 with plain text ("No TIC object found for ...") when it has none.</summary>
+    private static async Task<long?> ExofopTicAsync(string name, CancellationToken ct)
+    {
+        string url = $"https://exofop.ipac.caltech.edu/tess/target.php?id={Uri.EscapeDataString(name)}&json";
+        DiagnosticsLog.Log($"[TargetResolver] ExoFOP: requesting {url}");
+        try
+        {
+            using var resp = await HttpUa.GetAsync(url, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                DiagnosticsLog.Log($"[TargetResolver] ExoFOP: '{name}' -> HTTP {(int)resp.StatusCode} {resp.StatusCode}");
+                return null;
+            }
+            if (!body.TrimStart().StartsWith('{'))
+            {
+                DiagnosticsLog.Log($"[TargetResolver] ExoFOP: '{name}' -> no match. Reply: {Truncate(body.Trim())}");
+                return null;
+            }
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("basic_info", out var bi)
+                && bi.TryGetProperty("tic_id", out var t)
+                && long.TryParse(t.ValueKind == JsonValueKind.String ? t.GetString() : t.GetRawText(),
+                                 NumberStyles.None, CultureInfo.InvariantCulture, out long tic))
+            {
+                DiagnosticsLog.Log($"[TargetResolver] ExoFOP: '{name}' -> TIC {tic}");
+                return tic;
+            }
+            DiagnosticsLog.Log($"[TargetResolver] ExoFOP: '{name}' -> reply had no basic_info.tic_id. Raw: {Truncate(body)}");
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)   // an HttpClient timeout is a TaskCanceledException: log it and move on
+        {
+            DiagnosticsLog.Log($"[TargetResolver] ExoFOP: '{name}' -> threw {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>One TIC row from MAST. ra/dec are J2000 (see the class notes). A row flagged as a
+    /// duplicate or split points at the row to use instead; that is followed once.</summary>
+    private static async Task<ResolveResult?> MastTicAsync(long tic, CancellationToken ct, bool followDuplicate)
+    {
+        string request = "{\"service\":\"Mast.Catalogs.Filtered.Tic\",\"format\":\"json\",\"params\":{"
+                       + "\"columns\":\"ID,ra,dec,pmRA,pmDEC,GAIAmag,Vmag,POSflag,disposition,duplicate_id\","
+                       + $"\"filters\":[{{\"paramName\":\"ID\",\"values\":[\"{tic}\"]}}]}}}}";
+        DiagnosticsLog.Log($"[TargetResolver] MAST TIC: requesting TIC {tic}");
+        try
+        {
+            using var form = new FormUrlEncodedContent([new KeyValuePair<string, string>("request", request)]);
+            using var resp = await HttpUa.PostAsync("https://mast.stsci.edu/api/v0/invoke", form, ct);
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                DiagnosticsLog.Log($"[TargetResolver] MAST TIC {tic}: HTTP {(int)resp.StatusCode} -- {Truncate(body)}");
+                return null;
+            }
+            using var doc = JsonDocument.Parse(body);
+            if (!doc.RootElement.TryGetProperty("data", out var data)
+                || data.ValueKind != JsonValueKind.Array || data.GetArrayLength() == 0)
+            {
+                DiagnosticsLog.Log($"[TargetResolver] MAST TIC {tic}: no row. Raw: {Truncate(body)}");
+                return null;
+            }
+            var row = data[0];
+            string? disp = row.TryGetProperty("disposition", out var de) && de.ValueKind == JsonValueKind.String ? de.GetString() : null;
+            if (!string.IsNullOrEmpty(disp))
+            {
+                long? dup = row.TryGetProperty("duplicate_id", out var di) && di.ValueKind == JsonValueKind.Number ? di.GetInt64()
+                          : row.TryGetProperty("duplicate_id", out di) && di.ValueKind == JsonValueKind.String
+                            && long.TryParse(di.GetString(), out long dl) ? dl : null;
+                DiagnosticsLog.Log($"[TargetResolver] MAST TIC {tic}: disposition '{disp}', duplicate_id {(dup?.ToString() ?? "none")}.");
+                if (followDuplicate && dup is long d2 && d2 != tic) return await MastTicAsync(d2, ct, followDuplicate: false);
+            }
+            if (Number(row, "ra") is not double ra || Number(row, "dec") is not double dec)
+            {
+                DiagnosticsLog.Log($"[TargetResolver] MAST TIC {tic}: row has no ra/dec. Raw: {Truncate(body)}");
+                return null;
+            }
+            double? pmRa = Number(row, "pmRA"), pmDec = Number(row, "pmDEC");
+            double? g = Number(row, "GAIAmag"), v = Number(row, "Vmag");
+            string posflag = row.TryGetProperty("POSflag", out var pf) && pf.ValueKind == JsonValueKind.String ? pf.GetString() ?? "" : "";
+            DiagnosticsLog.Log($"[TargetResolver] MAST TIC {tic}: RA={ra:F6} Dec={dec:F6} (J2000, POSflag {posflag}), "
+                             + $"pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr, G {Fmt(g)} V {Fmt(v)}");
+            return new ResolveResult(ra, dec, "TIC via MAST", $"TIC {tic}", 2000.0, pmRa, pmDec,
+                                     g ?? v, g is not null ? "G" : v is not null ? "V" : null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)   // an HttpClient timeout is a TaskCanceledException: log it and move on
+        {
+            DiagnosticsLog.Log($"[TargetResolver] MAST TIC {tic}: threw {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    // ---- #35: Gaia DR3 by source ID ----
+
+    private static async Task<ResolveResult?> TryGaiaIdAsync(TargetQuery q, CancellationToken ct)
+    {
+        if (q.Kind != TargetQueryKind.GaiaDr3 || q.Id is not long id) return null;
+        var src = await GaiaProperMotionService.ByIdAsync(id, ct);
+        if (src is null) return null;
+        DiagnosticsLog.Log($"[TargetResolver] Gaia DR3 {id}: RA={src.Ra:F6} Dec={src.Dec:F6} (J{src.RefEpoch:F1}), "
+                         + $"pm=({Fmt(src.PmRa)}, {Fmt(src.PmDec)}) mas/yr, G {Fmt(src.GMag)}");
+        return new ResolveResult(src.Ra, src.Dec, "Gaia DR3", $"Gaia DR3 {id}", src.RefEpoch,
+                                 src.PmRa, src.PmDec, src.GMag, "G");
     }
 
     private static async Task<ResolveResult?> TryVsxAsync(string name, CancellationToken ct)
@@ -131,7 +329,7 @@ public static class TargetResolverService
                              + $"RA={ra:F6} Dec={dec:F6} (J2000), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr, max mag {Fmt(mag)}");
             return new ResolveResult(ra, dec, "VSX", matched, 2000.0, pmRa, pmDec, mag, "VSX max");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)   // an HttpClient timeout is a TaskCanceledException: log it and move on
         {
             DiagnosticsLog.Log($"[TargetResolver] VSX: '{name}' -> threw {ex.GetType().Name}: {ex.Message}");
             return null;
@@ -174,7 +372,7 @@ public static class TargetResolverService
                              + $"RA={ra:F6} Dec={dec:F6} (J2015.5), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr, G {Fmt(gmag)}");
             return new ResolveResult(ra, dec, "NEA", matched, 2015.5, pmRa, pmDec, gmag, "G");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)   // an HttpClient timeout is a TaskCanceledException: log it and move on
         {
             DiagnosticsLog.Log($"[TargetResolver] NEA: '{name}' -> threw {ex.GetType().Name}: {ex.Message}");
             return null;
@@ -222,7 +420,7 @@ public static class TargetResolverService
                              + $"RA={ra:F6} Dec={dec:F6} (J2000), pm=({Fmt(pmRa)}, {Fmt(pmDec)}) mas/yr, G {Fmt(g)} V {Fmt(v)}");
             return new ResolveResult(ra, dec, "SIMBAD", matched, 2000.0, pmRa, pmDec, g ?? v, g is not null ? "G" : v is not null ? "V" : null);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)   // an HttpClient timeout is a TaskCanceledException: log it and move on
         {
             DiagnosticsLog.Log($"[TargetResolver] SIMBAD: '{name}' -> threw {ex.GetType().Name}: {ex.Message}");
             return null;

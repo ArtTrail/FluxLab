@@ -519,6 +519,13 @@ public partial class MainWindowViewModel : ViewModelBase
     // ---- Find Target by name (VSX / NEA / SIMBAD -> WCS -> aperture) ----
 
     [ObservableProperty] private string _targetNameText = "";
+
+    /// <summary>#35: "Search in" choices (Auto routes by the identifier's form). Session only:
+    /// a forced catalogue left over from an earlier session would make names "not found".</summary>
+    public string[] TargetCatalogNames { get; } = TargetResolverService.CatalogNames;
+    [ObservableProperty] private int _targetCatalogIndex;
+    private TargetResolverService.TargetCatalog SelectedTargetCatalog =>
+        (TargetResolverService.TargetCatalog)Math.Clamp(TargetCatalogIndex, 0, TargetCatalogNames.Length - 1);
     [ObservableProperty] private string _targetStatusText = "";
     [ObservableProperty] private IBrush _targetStatusColor = StatusNeutral;
     [ObservableProperty] private bool _isResolvingTarget;
@@ -567,11 +574,14 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             var progress = new Progress<string>(m => SetTargetStatus(m, StatusNeutral));
-            var hit = await TargetResolverService.ResolveAsync(name, progress);
+            var attempt = await TargetResolverService.ResolveAsync(name, SelectedTargetCatalog, progress);
+            var hit = attempt.Hit;
 
             if (hit is null)
             {
-                SetTargetStatus($"'{name}' not found in VSX, NEA, or SIMBAD. "
+                SetTargetStatus($"'{name}' not found in {attempt.Tried}. "
+                              + (SelectedTargetCatalog == TargetResolverService.TargetCatalog.Auto
+                                    ? "You can pick another catalogue in Search in (ExoFOP-TESS knows most stars by name). " : "")
                               + "See Tools > Diagnostics for what each service returned.", StatusWarn);
                 return;
             }
@@ -591,7 +601,7 @@ public partial class MainWindowViewModel : ViewModelBase
             double? pmRaUse = hit.PmRaMasPerYr, pmDecUse = hit.PmDecMasPerYr;
             string pmFrom = hit.Source;
             string gaiaNote = "";
-            if (frameEpoch is not null)
+            if (frameEpoch is not null && !hit.TypedPosition)
             {
                 SetTargetStatus($"Found {hit.MatchedName} ({hit.Source}) -- checking Gaia DR3 for its proper motion…", StatusNeutral);
                 var cone = await GaiaProperMotionService.ConeAsync(hit.Ra, hit.Dec);
@@ -613,7 +623,13 @@ public partial class MainWindowViewModel : ViewModelBase
                 }
             }
 
-            if (pmRaUse is { } pmRa && pmDecUse is { } pmDec && frameEpoch is { } epoch)
+            if (hit.TypedPosition)
+            {
+                // #35: a typed position is used exactly as entered -- its epoch is unknown, so
+                // shifting it by a proper motion could only move it off a star that is there.
+                pmNote = "used as typed, no proper-motion correction";
+            }
+            else if (pmRaUse is { } pmRa && pmDecUse is { } pmDec && frameEpoch is { } epoch)
             {
                 (ra, dec) = Astrometry.ApplyProperMotion(ra, dec, pmRa, pmDec, hit.EpochJyear, epoch);
                 double shift = GaiaTargetMatch.SeparationArcsec(hit.Ra, hit.Dec, ra, dec);
@@ -786,7 +802,7 @@ public partial class MainWindowViewModel : ViewModelBase
             else
             {
                 SetSolveStatus($"No header position -- resolving '{name}' for a solve hint…", StatusNeutral);
-                var hit = await TargetResolverService.ResolveAsync(name);
+                var hit = (await TargetResolverService.ResolveAsync(name, SelectedTargetCatalog)).Hit;
                 if (hit is null)
                 {
                     if (!useAstap)

@@ -259,20 +259,25 @@
                             <Button.Flyout>
                                 <Flyout>
                                     <TextBlock MaxWidth="340" TextWrapping="Wrap"
-                                               Text="Looks the name up in VSX, then the NASA Exoplanet Archive, then SIMBAD, and places the aperture there (with proper motion applied). Needs a plate-solved frame. The box pre-fills from the frame's OBJECT keyword."/>
+                                               Text="Looks the target up and places the aperture there (with proper motion applied). Needs a plate-solved frame. The box pre-fills from the frame's OBJECT keyword.&#10;&#10;Search in Auto: a name goes to VSX, then the NASA Exoplanet Archive, then SIMBAD. TOI-1234 and TIC 123456789 go to the TESS Input Catalog first; Gaia DR3 1234... to the Gaia archive. Or type a position: 316.0969 +24.6537 (degrees) or 21 04 23.3 +24 39 13 (RA in hours) - used exactly as typed.&#10;&#10;Pick one catalogue in Search in to search only that one. ExoFOP-TESS knows most stars by name (useful if SIMBAD is down), but can take up to half a minute to say a name is not there."/>
                                 </Flyout>
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBox Grid.Column="0" Text="{Binding TargetNameText}"
-                                 Watermark="Target name, e.g. TOI-4479 or RR Lyr">
+                                 Watermark="Name, TOI, TIC, Gaia DR3 ID, or RA Dec">
                             <TextBox.KeyBindings>
                                 <KeyBinding Gesture="Enter" Command="{Binding FindTargetCommand}"/>
                             </TextBox.KeyBindings>
                         </TextBox>
                         <Button Grid.Column="1" Content="Find" Command="{Binding FindTargetCommand}" Margin="4,0,0,0"/>
                     </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                        <TextBlock Text="Search in" VerticalAlignment="Center"/>
+                        <ComboBox ItemsSource="{Binding TargetCatalogNames}" SelectedIndex="{Binding TargetCatalogIndex}"
+                                  MinWidth="220"/>
+                    </StackPanel>
                     <TextBlock Text="{Binding TargetStatusText}" Foreground="{Binding TargetStatusColor}"
                                TextWrapping="Wrap" Margin="0,2,0,6"/>
 
