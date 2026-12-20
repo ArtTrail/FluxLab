@@ -185,6 +185,8 @@ internal static class Program
                 ["fullWellSource"] = profile.FullWellSource,
                 ["targetElectrons"] = profile.TargetElectrons,
                 ["colourFilter"] = CameraProfileResolver.DescribeColorFilter(header),
+                ["compression"] = header.IsFromCompressedContainer
+                    ? CompressedImage.Describe(header.Get("ZCMPTYPE").Trim().ToUpperInvariant()) : null,
             },
             ["photometry"] = new Dictionary<string, object?>
             {

@@ -50,13 +50,14 @@
                         <Button Classes="link" Content="11. Plate-solved frames: WCS, Plate Solve and Find Target" Click="GoToSection11"/>
                         <Button Classes="link" Content="12. FITS header viewer / editor" Click="GoToSection12"/>
                         <Button Classes="link" Content="13. Diagnostics" Click="GoToSection13"/>
-                        <Button Classes="link" Content="14. References" Click="GoToSection14"/>
+                        <Button Classes="link" Content="14. Compressed FITS (.fz)" Click="GoToSection14"/>
+                        <Button Classes="link" Content="15. References" Click="GoToSection15"/>
                     </StackPanel>
 
                     <!-- 1 -->
                     <TextBlock x:Name="Section1" Classes="h2" Text="1. Opening files" Margin="0,16,0,0"/>
                     <TextBlock TextWrapping="Wrap" Text="Open FITS File… loads a single FITS file (.fits/.fit/.fts, or tile-compressed .fz). Open Directory… loads every FITS file in a folder as a steppable sequence (see Sequence playback)."/>
-                    <TextBlock TextWrapping="Wrap" Text="Tile-compressed files (.fz) open too: both integer frames (Rice/GZIP, typical raw camera output) and float frames (Rice with subtractive-dither quantization, e.g. processed frames) are decoded automatically."/>
+                    <TextBlock TextWrapping="Wrap" Text="Tile-compressed files (.fz) open too, in RICE_1, GZIP_1 and GZIP_2 — see Compressed FITS (.fz)."/>
                     <TextBlock TextWrapping="Wrap" Text="Drag and drop: drop FITS files or a folder anywhere on the window. One file opens on its own; several files, or a dropped folder, open as a steppable sequence. Non-FITS items are ignored."/>
 
                     <!-- 2 -->
@@ -149,10 +150,16 @@
                     <!-- 13 -->
                     <TextBlock x:Name="Section13" Classes="h2" Text="13. Diagnostics" Margin="0,16,0,0"/>
                     <TextBlock TextWrapping="Wrap" Text="Tools > Diagnostics is a log of errors and events encountered this session, with Save and Clear. It records plate-solve and Find Target internals (which catalogues were tried, what each returned, the epoch handling, the final pixel position) — check there first when a name doesn't resolve or a solve fails."/>
-                    <TextBlock TextWrapping="Wrap" Classes="hint" Text="Not yet in this version: colormap variety beyond grayscale; pixel data for tile-compressed (.fz) files."/>
 
                     <!-- 14 -->
-                    <TextBlock x:Name="Section14" Classes="h2" Text="14. References" Margin="0,16,0,0"/>
+                    <TextBlock x:Name="Section14" Classes="h2" Text="14. Compressed FITS (.fz)" Margin="0,16,0,0"/>
+                    <TextBlock TextWrapping="Wrap" Text="FITS tile compression [17] stores the image in small tiles, each compressed on its own, inside a FITS file usually named .fz or .fits.fz. N.I.N.A. can save frames this way, and it is lossless for raw camera frames. FluxLab opens these files directly in File > Open, Open Directory and drag-and-drop, and decodes them to exactly the same pixel values astropy gives (checked pixel for pixel on every type below, on frames written by N.I.N.A. and by astropy)."/>
+                    <TextBlock TextWrapping="Wrap" Text="Types FluxLab reads: RICE_1 — NASA-preferred: HEASARC's recommended standard and the fpack default [18][19], and the usual type in professional archives. GZIP_1. GZIP_2 — GZIP with the bytes of each value regrouped first; the best lossless type for ASI183 raw frames (12-bit data stored x16 compresses about 5.4x, against about 2.3x for RICE_1)."/>
+                    <TextBlock TextWrapping="Wrap" Text="Both integer frames (raw camera output) and float frames (calibrated or processed) are read. Float frames are normally stored quantized — rounded to a level set by the noise, with a small known 'dither' added and taken off again — which keeps all the real information while compressing well [20]. FluxLab handles the NO_DITHER, SUBTRACTIVE_DITHER_1 and SUBTRACTIVE_DITHER_2 methods, null (blank) pixels, and lossless float GZIP."/>
+                    <TextBlock TextWrapping="Wrap" Text="Not supported, deliberately: HCOMPRESS_1 and PLIO_1, which N.I.N.A. also offers. HCOMPRESS was made for the Digitized Sky Survey and is rarely used today; RICE_1 is the professional standard and GZIP_2 does better on ASI183 raws. PLIO is a mask format for integers up to 2^24 and can't hold a raw ASI183 frame. Opening either shows a message saying so. A whole file gzipped (.fits.gz) is not tile compression either; unzip it first."/>
+
+                    <!-- 15 -->
+                    <TextBlock x:Name="Section15" Classes="h2" Text="15. References" Margin="0,16,0,0"/>
                     <TextBlock TextWrapping="Wrap" Text="The algorithms and data sources FluxLab is built on, for anyone who wants to read further. FluxLab implements the photometry, ZScale display stretch, and WCS (TAN+SIP) in C# and validated them against astropy [1]; it does not bundle these packages."/>
                     <StackPanel Spacing="2">
                         <TextBlock TextWrapping="Wrap" Text="[1] Astropy Collaboration, Price-Whelan, A. M., et al. 2022, &quot;The Astropy Project: Sustaining and Growing a Community-oriented Open-source Project and the Latest Major Release (v5.0),&quot; The Astrophysical Journal, 935, 167. (Reference implementation FluxLab's ZScale, WCS, and photometry were validated against.)"/>
@@ -220,6 +227,22 @@
                     <StackPanel Spacing="2">
                         <TextBlock TextWrapping="Wrap" Text="[16] AAVSO Exoplanet Section (incl. the AAVSO Exoplanet Observing Manual). (Community standards for exoplanet transit photometry that FluxLab's exposure/target guidance follows.)"/>
                         <Button Classes="link" Content="https://www.aavso.org/exoplanet-section" Tag="https://www.aavso.org/exoplanet-section" Click="OnLinkClick"/>
+                    </StackPanel>
+                    <StackPanel Spacing="2">
+                        <TextBlock TextWrapping="Wrap" Text="[17] NASA FITS Support Office, &quot;FITS Tiled Image Compression Convention.&quot; (The .fz format: tiles, compression types, quantization keywords.)"/>
+                        <Button Classes="link" Content="https://fits.gsfc.nasa.gov/registry/tilecompression.html" Tag="https://fits.gsfc.nasa.gov/registry/tilecompression.html" Click="OnLinkClick"/>
+                    </StackPanel>
+                    <StackPanel Spacing="2">
+                        <TextBlock TextWrapping="Wrap" Text="[18] NASA HEASARC, fpack / funpack documentation. (RICE_1 as the recommended, default compression type.)"/>
+                        <Button Classes="link" Content="https://heasarc.gsfc.nasa.gov/docs/software/fitsio/fpack/fpack.html" Tag="https://heasarc.gsfc.nasa.gov/docs/software/fitsio/fpack/fpack.html" Click="OnLinkClick"/>
+                    </StackPanel>
+                    <StackPanel Spacing="2">
+                        <TextBlock TextWrapping="Wrap" Text="[19] Pence, W. D., Seaman, R., &amp; White, R. L. 2009, &quot;Lossless Astronomical Image Compression and the Effects of Noise,&quot; Publications of the Astronomical Society of the Pacific, 121, 414. (Compares the lossless types on real astronomical images.)"/>
+                        <Button Classes="link" Content="https://arxiv.org/abs/0903.2140" Tag="https://arxiv.org/abs/0903.2140" Click="OnLinkClick"/>
+                    </StackPanel>
+                    <StackPanel Spacing="2">
+                        <TextBlock TextWrapping="Wrap" Text="[20] Pence, W. D., White, R. L., &amp; Seaman, R. 2010, &quot;Optimal Compression of Floating-Point Astronomical Images Without Significant Loss of Information,&quot; Publications of the Astronomical Society of the Pacific, 122, 1065. (Quantization with subtractive dithering for float images.)"/>
+                        <Button Classes="link" Content="https://arxiv.org/abs/1007.1179" Tag="https://arxiv.org/abs/1007.1179" Click="OnLinkClick"/>
                     </StackPanel>
 
                     <Border Height="60"/>

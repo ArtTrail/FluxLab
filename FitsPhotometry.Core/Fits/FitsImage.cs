@@ -14,9 +14,8 @@ namespace FitsPhotometry.Core.Fits;
 /// bytes as pixels and render garbage.
 ///
 /// Tile-compressed (.fz) images live in a BINTABLE with ZIMAGE=T and are decoded via
-/// <see cref="CompressedImage"/>: integer RICE_1/GZIP frames and float frames (RICE_1 with
-/// SUBTRACTIVE_DITHER_1/2 or NO_DITHER quantization). HCOMPRESS/PLIO and other exotic variants are
-/// not handled and open as empty rather than noise.
+/// <see cref="CompressedImage"/>: RICE_1, GZIP_1 and GZIP_2, integer and float (quantized or
+/// lossless). HCOMPRESS/PLIO throw NotSupportedException with a plain message.
 /// </summary>
 public static class FitsImage
 {
@@ -40,8 +39,9 @@ public static class FitsImage
             if (hdu is null) return new Loaded([], 0, 0);   // end of file, no image found
             if (hdu.IsImage && hdu.Width > 0 && hdu.Height > 0) { meta = hdu; break; }
 
-            // Tile-compressed image (.fz): a BINTABLE with ZIMAGE=T. Decode it in place; if the
-            // compression variant isn't supported, fall back to an empty image (never garbage).
+            // Tile-compressed image (.fz): a BINTABLE with ZIMAGE=T. Decode it in place. HCOMPRESS /
+            // PLIO throw NotSupportedException with a plain message (#33); a malformed table falls
+            // back to an empty image (never garbage).
             if (hdu.ZImage)
                 return CompressedImage.TryDecode(fs, hdu.Cards, hdu.DataBytes) ?? new Loaded([], 0, 0);
 

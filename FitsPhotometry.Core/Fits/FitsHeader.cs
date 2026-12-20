@@ -200,10 +200,7 @@ public sealed class FitsHeader
     /// Tile Compression convention -- transparently reads the first extension's header instead
     /// and remaps ZBITPIX/ZNAXIS/ZNAXISn back to BITPIX/NAXIS/NAXISn.
     ///
-    /// NOTE: only the header-remapping half of tile-compression support is ported here. Reading
-    /// the actual (Rice/GZIP-compressed) pixel data of a .fz file is not yet implemented in
-    /// FitsImage.Load -- deferred, since it's a substantial standalone piece (TransitLab's
-    /// FitsCompressionService is ~490 lines) and not needed for the exposure-meter workflow.
+    /// The pixel data of a .fz file is decoded by FitsImage.Load via CompressedImage.
     /// </summary>
     public static FitsHeader Read(string path)
     {

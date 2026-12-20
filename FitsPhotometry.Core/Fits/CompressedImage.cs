@@ -7,36 +7,79 @@ namespace FitsPhotometry.Core.Fits;
 
 /// <summary>
 /// Decoder for tile-compressed FITS images (the ".fz" convention: image stored in a BINTABLE with
-/// ZIMAGE=T). Supports the integer cases FluxLab actually sees from cameras: RICE_1 (the common one)
-/// and GZIP_1, any tiling, BITPIX 8/16/32 with BZERO/BSCALE. Returns null for anything it does not
-/// handle (float quantization via ZQUANTIZ, HCOMPRESS/PLIO, a tile with no COMPRESSED_DATA) so the
-/// caller falls back to "empty" rather than rendering garbage.
+/// ZIMAGE=T). #33 (3.0.0) brought it in line with VariLab 2.0.0's FitsCompressionService, the
+/// reference decoder for all ArtTrail apps:
+///  * RICE_1, GZIP_1 and GZIP_2 (byte-shuffled GZIP; best lossless type for ASI183 raws).
+///  * Integer frames (BITPIX 8/16/32, BZERO/BSCALE) and float frames, quantized
+///    (ZQUANTIZ NO_DITHER / SUBTRACTIVE_DITHER_1 / SUBTRACTIVE_DITHER_2 incl. its exact-zero marker)
+///    or lossless GZIP floats. CFITSIO's rule: a float tile is quantized when ZSCALE/ZZERO exist
+///    (column OR keyword), whatever ZQUANTIZ says.
+///  * ZBLANK (column, keyword, or BLANK for floats) -> NaN; any tile size; the
+///    GZIP_COMPRESSED_DATA fallback column CFITSIO uses for tiles it couldn't compress normally.
+///  * HCOMPRESS_1 and PLIO_1 are deliberately NOT supported (decided 2026-12-19 for all ArtTrail
+///    apps); they throw <see cref="NotSupportedException"/> with a plain message instead of
+///    opening as an empty frame.
+/// Fixes carried over from VariLab/TransitLab: quantized float tiles are 32-bit integers whatever
+/// the float BITPIX (VariLab #125 -- GZIP floats decoded as all zeros); GZIP_2 unshuffle (#126);
+/// RICE 16-bit sign extension and DITHER_2 subtraction in double precision (TransitLab #84).
 ///
-/// Rice decode ported verbatim from CFITSIO's fits_rdecomp_short / fits_rdecomp (ricecomp.c).
-/// Verified against astropy on a real ASI2600 .fz (6252x4176, min 387 / max 7741 / median 499).
+/// Rice decode ported from CFITSIO ricecomp.c. Dither table and seed convention match astropy
+/// (iseed = (tileIndex + ZDITHER0 - 1) mod 10000, ZDITHER0 default 0). Verified pixel-exact against
+/// astropy on real ASI2600 (RICE_1 integer) and KELT-8b (RICE_1 SUBTRACTIVE_DITHER) frames, plus
+/// every supported type in <c>CompressedImageTests</c>.
 /// </summary>
 public static class CompressedImage
 {
     private const int N_RANDOM = 10000;
     private const int ZeroValue = -2147483646;   // SUBTRACTIVE_DITHER_2 marker for a true 0.0 pixel
 
+    /// <summary>The types FluxLab reads.</summary>
+    public static bool IsSupportedType(string cmpType) =>
+        cmpType is "RICE_1" or "RICE_ONE" or "GZIP_1" or "GZIP_2";
+
+    /// <summary>Plain message for a compression type FluxLab doesn't read.</summary>
+    public static string UnsupportedMessage(string cmpType)
+    {
+        string name = cmpType switch
+        {
+            "HCOMPRESS_1" => "HCOMPRESS",
+            "PLIO_1" => "PLIO",
+            "" => "(unnamed)",
+            _ => cmpType,
+        };
+        return $"{name} compression is not supported. FluxLab reads tile-compressed FITS in RICE_1, GZIP_1 and GZIP_2 "
+             + "(N.I.N.A.'s RICE, GZIP1 and GZIP2). Re-save the frame with one of those, or uncompressed.";
+    }
+
+    /// <summary>User-facing label for a compression type. RICE_1 is labelled as NASA's preferred
+    /// type, per #33.</summary>
+    public static string Describe(string cmpType) => cmpType switch
+    {
+        "RICE_1" or "RICE_ONE" => "RICE_1 (NASA-preferred: HEASARC's recommended standard, fpack default)",
+        "GZIP_1" => "GZIP_1",
+        "GZIP_2" => "GZIP_2 (byte-shuffled GZIP)",
+        _ => cmpType,
+    };
+
     // The shared subtractive-dither random table (CFITSIO fits_init_randoms / astropy unquantize.c):
     // Park-Miller MINSTD, seed=1, value[i] = seed/m after each step. Built once, lazily.
     private static float[]? _randVal;
-    private static float[] RandVal => _randVal!;
-    private static void EnsureRandoms()
+    private static float[] RandVal
     {
-        if (_randVal is not null) return;
-        const double a = 16807.0, m = 2147483647.0;
-        var r = new float[N_RANDOM];
-        double seed = 1;
-        for (int i = 0; i < N_RANDOM; i++)
+        get
         {
-            double temp = a * seed;
-            seed = temp - m * (int)(temp / m);
-            r[i] = (float)(seed / m);
+            if (_randVal is not null) return _randVal;
+            const double a = 16807.0, m = 2147483647.0;
+            var r = new float[N_RANDOM];
+            double seed = 1;
+            for (int i = 0; i < N_RANDOM; i++)
+            {
+                double temp = a * seed;
+                seed = temp - m * (int)(temp / m);
+                r[i] = (float)(seed / m);
+            }
+            return _randVal = r;
         }
-        _randVal = r;
     }
 
     // nonzero_count[b] = number of bits to represent b (position of its highest set bit); [0]=0.
@@ -48,316 +91,307 @@ public static class CompressedImage
         return t;
     }
 
+    private readonly record struct Column(string Name, char Kind, int Offset);
+
     /// <summary>Reads and decodes a compressed-image BINTABLE whose header has already been parsed.
     /// The stream must be positioned at the first byte of the table's data. <paramref name="cards"/>
-    /// maps trimmed keyword -> raw 80-char card. Returns null if unsupported.</summary>
+    /// maps trimmed keyword -> raw 80-char card. Returns null for a malformed table; throws
+    /// <see cref="NotSupportedException"/> for HCOMPRESS / PLIO / other unsupported types.</summary>
     public static FitsImage.Loaded? TryDecode(Stream fs, IReadOnlyDictionary<string, string> cards, long dataBytes)
     {
-        string Cmp = CardStr(cards, "ZCMPTYPE");
-        if (Cmp != "RICE_1" && Cmp != "GZIP_1") return null;      // unsupported compression
+        string cmp = CardStr(cards, "ZCMPTYPE").ToUpperInvariant();
+        if (cmp.Length == 0) cmp = "RICE_1";
+        if (cmp == "RICE_ONE") cmp = "RICE_1";
+        if (!IsSupportedType(cmp)) throw new NotSupportedException(UnsupportedMessage(cmp));
 
-        // ZQUANTIZ present => the tiles hold quantized INTEGERS that are turned back into floats
-        // per-tile via ZSCALE/ZZERO columns and (for the dither methods) a shared random table.
-        string quant = CardStr(cards, "ZQUANTIZ");
-        int ditherMethod = quant switch
-        {
-            "" => 0,                     // not quantized: an ordinary integer image
-            "NO_DITHER" => -1,
-            "SUBTRACTIVE_DITHER_1" => 1,
-            "SUBTRACTIVE_DITHER_2" => 2,
-            _ => int.MinValue,           // unknown quantization: unsupported
-        };
-        if (ditherMethod == int.MinValue) return null;
-        bool floatImage = quant.Length > 0;
-        int zdither0 = cards.ContainsKey("ZDITHER0") ? CardInt(cards, "ZDITHER0") : 0;
-        long zblank = cards.ContainsKey("ZBLANK") ? CardInt(cards, "ZBLANK") : long.MinValue;
+        string quant = CardStr(cards, "ZQUANTIZ").ToUpperInvariant();
+        bool dither  = quant.StartsWith("SUBTRACTIVE_DITHER");
+        bool dither2 = quant == "SUBTRACTIVE_DITHER_2";
+        long zdither0 = cards.ContainsKey("ZDITHER0") ? CardLong(cards, "ZDITHER0") : 0;   // astropy default
 
         int zbitpix = CardInt(cards, "ZBITPIX");
         int znaxis  = CardInt(cards, "ZNAXIS");
-        if (znaxis != 2) return null;
         int znx = CardInt(cards, "ZNAXIS1");
         int zny = CardInt(cards, "ZNAXIS2");
+        // Accept a 3-D cube with one plane (some writers emit NAXIS3 = 1).
+        if (znaxis < 2 || (znaxis > 2 && CardInt(cards, "ZNAXIS3") > 1)) return null;
         int ztx = cards.ContainsKey("ZTILE1") ? CardInt(cards, "ZTILE1") : znx;
         int zty = cards.ContainsKey("ZTILE2") ? CardInt(cards, "ZTILE2") : 1;
         if (znx <= 0 || zny <= 0 || ztx <= 0 || zty <= 0) return null;
+        if (zbitpix is not (8 or 16 or 32 or -32 or -64)) return null;
 
-        int bytepix = Math.Abs(zbitpix) / 8;
-        if (bytepix != 1 && bytepix != 2 && bytepix != 4) return null;
-
-        // Rice parameters live in ZNAMEn/ZVALn pairs.
+        bool isFloat = zbitpix < 0;
         int blocksize = 32;
+        int riceBytePix = Math.Min(4, Math.Abs(zbitpix) / 8);
         for (int n = 1; cards.ContainsKey($"ZNAME{n}"); n++)
         {
-            string nm = CardStr(cards, $"ZNAME{n}");
+            string nm = CardStr(cards, $"ZNAME{n}").ToUpperInvariant();
             if (nm == "BLOCKSIZE") blocksize = CardInt(cards, $"ZVAL{n}");
-            // BYTEPIX (ZVALn) is implied by ZBITPIX; we use bytepix from ZBITPIX above.
+            else if (nm == "BYTEPIX") riceBytePix = CardInt(cards, $"ZVAL{n}");
         }
+        if (blocksize <= 0 || riceBytePix is not (1 or 2 or 4)) return null;
 
+        double? zscaleKey = cards.ContainsKey("ZSCALE") ? CardDouble(cards, "ZSCALE") : null;
+        double? zzeroKey  = cards.ContainsKey("ZZERO")  ? CardDouble(cards, "ZZERO")  : null;
+        long? zblankKey = cards.ContainsKey("ZBLANK") ? CardLong(cards, "ZBLANK")
+                        : isFloat && cards.ContainsKey("BLANK") ? CardLong(cards, "BLANK") : null;
         double bzero  = cards.ContainsKey("BZERO")  ? CardDouble(cards, "BZERO")  : 0.0;
         double bscale = cards.ContainsKey("BSCALE") ? CardDouble(cards, "BSCALE") : 1.0;
 
-        // Table geometry.
+        // Table geometry and columns.
         int naxis1 = CardInt(cards, "NAXIS1");   // bytes per row
         int naxis2 = CardInt(cards, "NAXIS2");   // number of rows (= number of tiles)
-        long pcount = CardInt(cards, "PCOUNT");
-        long theap = cards.ContainsKey("THEAP") ? CardInt(cards, "THEAP") : (long)naxis1 * naxis2;
-
+        long theap = cards.ContainsKey("THEAP") ? CardLong(cards, "THEAP") : (long)naxis1 * naxis2;
         int tfields = CardInt(cards, "TFIELDS");
-        // Find the COMPRESSED_DATA column and its byte offset within a row.
-        int colOffset = -1; char descKind = 'P';
-        int zscaleOff = -1, zzeroOff = -1;   // per-tile double columns for float un-quantization
+        var cols = new Dictionary<string, Column>(StringComparer.OrdinalIgnoreCase);
         int off = 0;
         for (int n = 1; n <= tfields; n++)
         {
-            string tform = CardStr(cards, $"TFORM{n}");
-            string ttype = CardStr(cards, $"TTYPE{n}");
-            (int width, char kind) = TformWidth(tform);
-            if (ttype == "COMPRESSED_DATA") { colOffset = off; descKind = kind; }
-            else if (ttype == "ZSCALE") zscaleOff = off;
-            else if (ttype == "ZZERO")  zzeroOff = off;
+            (int width, char kind) = TformWidth(CardStr(cards, $"TFORM{n}"));
+            cols[CardStr(cards, $"TTYPE{n}")] = new Column(CardStr(cards, $"TTYPE{n}"), kind, off);
             off += width;
         }
-        if (colOffset < 0 || (descKind != 'P' && descKind != 'Q')) return null;
-        if (floatImage && (zscaleOff < 0 || zzeroOff < 0)) return null;   // need per-tile scale/zero
-        if (floatImage) EnsureRandoms();
+        Column? comp = cols.TryGetValue("COMPRESSED_DATA", out var c1) && c1.Kind is 'P' or 'Q' ? c1 : null;
+        Column? gzipComp = cols.TryGetValue("GZIP_COMPRESSED_DATA", out var c2) && c2.Kind is 'P' or 'Q' ? c2 : null;
+        Column? zscaleCol = cols.TryGetValue("ZSCALE", out var c3) ? c3 : null;
+        Column? zzeroCol  = cols.TryGetValue("ZZERO", out var c4) ? c4 : null;
+        Column? zblankCol = cols.TryGetValue("ZBLANK", out var c5) ? c5 : null;
+        if (comp is null && gzipComp is null) return null;
 
-        // Read the whole table + heap segment.
+        bool quantized = isFloat && (zscaleCol is not null || zscaleKey is not null);
+        if (isFloat && !quantized && cmp == "RICE_1") return null;   // Rice only codes integers
+
         var seg = new byte[dataBytes];
         if (!ReadFully(fs, seg)) return null;
 
         int tilesX = (znx + ztx - 1) / ztx;
         int tilesY = (zny + zty - 1) / zty;
-        long nTiles = (long)tilesX * tilesY;
-        if (nTiles > naxis2) return null;   // more tiles than table rows: malformed
+        if ((long)tilesX * tilesY > naxis2) return null;   // more tiles than table rows: malformed
 
         var pixels = new float[(long)znx * zny];
-        var tileVals = new int[ztx * zty];   // reusable per-tile decode buffer (max tile size)
-
         for (int ty = 0; ty < tilesY; ty++)
         {
-            int y0 = ty * zty;
-            int th = Math.Min(zty, zny - y0);
+            int y0 = ty * zty, th = Math.Min(zty, zny - y0);
             for (int tx = 0; tx < tilesX; tx++)
             {
-                int x0 = tx * ztx;
-                int tw = Math.Min(ztx, znx - x0);
-                int npix = tw * th;
+                int x0 = tx * ztx, tw = Math.Min(ztx, znx - x0), npix = tw * th;
                 long tileIdx = (long)ty * tilesX + tx;      // tiles ordered X-fastest
+                long rowStart = tileIdx * naxis1;
 
-                // Variable-length descriptor for this tile's COMPRESSED_DATA.
-                long rowStart = tileIdx * naxis1 + colOffset;
-                long nelem, hoff;
-                if (descKind == 'P')
-                {
-                    nelem = ReadI32BE(seg, (int)rowStart);
-                    hoff  = ReadI32BE(seg, (int)rowStart + 4);
-                }
-                else // 'Q'
-                {
-                    nelem = ReadI64BE(seg, (int)rowStart);
-                    hoff  = ReadI64BE(seg, (int)rowStart + 8);
-                }
-                if (nelem <= 0) return null;   // a tile with no COMPRESSED_DATA (would need a fallback column)
-                int cStart = (int)(theap + hoff);
-                if (cStart < 0 || cStart + nelem > seg.Length) return null;
+                double scale = bscale, zero = bzero;
+                if (quantized) { scale = zscaleKey ?? 1.0; zero = zzeroKey ?? 0.0; }
+                if (zscaleCol is { } zs) scale = ReadF64BE(seg, (int)(rowStart + zs.Offset));
+                if (zzeroCol is { } zz) zero = ReadF64BE(seg, (int)(rowStart + zz.Offset));
+                long? zblank = zblankCol is { } zb ? ReadI32BE(seg, (int)(rowStart + zb.Offset)) : zblankKey;
 
-                if (Cmp == "RICE_1")
-                {
-                    if (bytepix == 2) RDecompShort(seg, cStart, (int)nelem, tileVals, npix, blocksize);
-                    else if (bytepix == 4) RDecompInt(seg, cStart, (int)nelem, tileVals, npix, blocksize);
-                    else return null;   // RICE byte-pixel is rare; not implemented
-                }
-                else // GZIP_1: gunzip to big-endian ZBITPIX values, no differencing
-                {
-                    if (!GzipTile(seg, cStart, (int)nelem, tileVals, npix, bytepix)) return null;
-                }
-
-                if (floatImage)
-                {
-                    // Un-quantize this tile's integers back to float via its own ZSCALE/ZZERO and
-                    // the subtractive-dither sequence (astropy/CFITSIO: iseed=(row-1)%N, row =
-                    // tileIndex + ZDITHER0; per pixel out = (q - rand[nextrand] + 0.5)*scale + zero).
-                    double scale = ReadF64BE(seg, (int)(tileIdx * naxis1 + zscaleOff));
-                    double zero  = ReadF64BE(seg, (int)(tileIdx * naxis1 + zzeroOff));
-                    bool useDither = ditherMethod == 1 || ditherMethod == 2;
-                    int iseed = 0, nextrand = 0;
-                    if (useDither)
-                    {
-                        long drow = tileIdx + zdither0;
-                        iseed = (int)(((drow - 1) % N_RANDOM + N_RANDOM) % N_RANDOM);
-                        nextrand = (int)(RandVal[iseed] * 500);
-                    }
-                    for (int ry = 0; ry < th; ry++)
-                    {
-                        long dst = (long)(y0 + ry) * znx + x0;
-                        int src = ry * tw;
-                        for (int rx = 0; rx < tw; rx++)
-                        {
-                            int q = tileVals[src + rx];
-                            float outv;
-                            if (zblank != long.MinValue && q == zblank) outv = float.NaN;
-                            else if (ditherMethod == 2 && q == ZeroValue) outv = 0f;
-                            else if (useDither) outv = (float)(((double)q - RandVal[nextrand] + 0.5) * scale + zero);
-                            else outv = (float)(q * scale + zero);   // NO_DITHER
-                            pixels[dst + rx] = outv;
-                            if (useDither)
-                            {
-                                nextrand++;
-                                if (nextrand == N_RANDOM) { iseed++; if (iseed == N_RANDOM) iseed = 0; nextrand = (int)(RandVal[iseed] * 500); }
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    // Integer image: signed interpretation of ZBITPIX, then BZERO/BSCALE.
-                    for (int ry = 0; ry < th; ry++)
-                    {
-                        long dst = (long)(y0 + ry) * znx + x0;
-                        int src = ry * tw;
-                        for (int rx = 0; rx < tw; rx++)
-                        {
-                            int raw = tileVals[src + rx];
-                            double v = zbitpix switch { 16 => (short)raw, 32 => raw, 8 => (byte)raw, _ => raw };
-                            pixels[dst + rx] = (float)(bzero + bscale * v);
-                        }
-                    }
-                }
+                var tile = DecodeTile(seg, rowStart, theap, comp, gzipComp, cmp, npix, zbitpix, isFloat, quantized,
+                                      riceBytePix, blocksize, scale, zero, zblank, dither, dither2, tileIdx + zdither0);
+                if (tile is null) return null;
+                for (int ry = 0; ry < th; ry++)
+                    Array.Copy(tile, ry * tw, pixels, (long)(y0 + ry) * znx + x0, tw);
             }
         }
-
         return new FitsImage.Loaded(pixels, znx, zny);
     }
 
-    // ── CFITSIO fits_rdecomp_short (16-bit) ──────────────────────────────────────────────────────
-    private static void RDecompShort(byte[] c, int ci, int clen, int[] outArr, int nx, int nblock)
+    private static float[]? DecodeTile(byte[] seg, long rowStart, long theap, Column? comp, Column? gzipComp,
+        string cmp, int npix, int zbitpix, bool isFloat, bool quantized, int riceBytePix, int blocksize,
+        double scale, double zero, long? zblank, bool dither, bool dither2, long ditherRow)
     {
-        const int fsbits = 4, fsmax = 14, bbits = 1 << fsbits;
-        uint lastpix = (uint)((c[ci] << 8) | c[ci + 1]);
-        ci += 2;
-        uint b = c[ci++];
-        int nbits = 8;
-        for (int i = 0; i < nx;)
-        {
-            nbits -= fsbits;
-            while (nbits < 0) { b = (b << 8) | c[ci++]; nbits += 8; }
-            int fs = (int)(b >> nbits) - 1;
-            b &= (uint)((1 << nbits) - 1);
-            int imax = Math.Min(i + nblock, nx);
-            if (fs < 0)
-            {
-                for (; i < imax; i++) outArr[i] = (int)lastpix;
-            }
-            else if (fs == fsmax)
-            {
-                for (; i < imax; i++)
-                {
-                    int k = bbits - nbits;
-                    uint diff = b << k;
-                    for (k -= 8; k >= 0; k -= 8) { b = c[ci++]; diff |= b << k; }
-                    if (nbits > 0) { b = c[ci++]; diff |= b >> (-k); b &= (uint)((1 << nbits) - 1); }
-                    else b = 0;
-                    diff = (diff & 1) == 0 ? diff >> 1 : ~(diff >> 1);
-                    lastpix = (uint)((diff + lastpix) & 0xffff);
-                    outArr[i] = (int)lastpix;
-                }
-            }
-            else
-            {
-                for (; i < imax; i++)
-                {
-                    while (b == 0) { nbits += 8; b = c[ci++]; }
-                    int nzero = nbits - NonzeroCount[(int)b];
-                    nbits -= nzero + 1;
-                    b ^= (uint)(1 << nbits);
-                    nbits -= fs;
-                    while (nbits < 0) { b = (b << 8) | c[ci++]; nbits += 8; }
-                    uint diff = ((uint)nzero << fs) | (b >> nbits);
-                    b &= (uint)((1 << nbits) - 1);
-                    diff = (diff & 1) == 0 ? diff >> 1 : ~(diff >> 1);
-                    lastpix = (uint)((diff + lastpix) & 0xffff);
-                    outArr[i] = (int)lastpix;
-                }
-            }
-        }
-    }
+        byte[]? bytes = null;
+        bool fallback = false;
+        if (comp is { } cc && HeapSlice(seg, rowStart, cc, theap) is { } b1) bytes = b1;
+        else if (gzipComp is { } gc && HeapSlice(seg, rowStart, gc, theap) is { } b2) { bytes = Gunzip(b2); fallback = true; }
+        if (bytes is null) return new float[npix];   // degenerate tile: no data in either column
 
-    // ── CFITSIO fits_rdecomp (32-bit) ────────────────────────────────────────────────────────────
-    private static void RDecompInt(byte[] c, int ci, int clen, int[] outArr, int nx, int nblock)
-    {
-        const int fsbits = 5, fsmax = 25, bbits = 1 << fsbits;
-        uint lastpix = ((uint)c[ci] << 24) | ((uint)c[ci + 1] << 16) | ((uint)c[ci + 2] << 8) | c[ci + 3];
-        ci += 4;
-        uint b = c[ci++];
-        int nbits = 8;
-        for (int i = 0; i < nx;)
+        int[]? ints = null;
+        if (fallback)
         {
-            nbits -= fsbits;
-            while (nbits < 0) { b = (b << 8) | c[ci++]; nbits += 8; }
-            int fs = (int)(b >> nbits) - 1;
-            b &= (uint)((1 << nbits) - 1);
-            int imax = Math.Min(i + nblock, nx);
-            if (fs < 0)
-            {
-                for (; i < imax; i++) outArr[i] = (int)lastpix;
-            }
-            else if (fs == fsmax)
-            {
-                for (; i < imax; i++)
-                {
-                    int k = bbits - nbits;
-                    uint diff = b << k;
-                    for (k -= 8; k >= 0; k -= 8) { b = c[ci++]; diff |= b << k; }
-                    if (nbits > 0) { b = c[ci++]; diff |= b >> (-k); b &= (uint)((1 << nbits) - 1); }
-                    else b = 0;
-                    diff = (diff & 1) == 0 ? diff >> 1 : ~(diff >> 1);
-                    lastpix = diff + lastpix;
-                    outArr[i] = (int)lastpix;
-                }
-            }
-            else
-            {
-                for (; i < imax; i++)
-                {
-                    while (b == 0) { nbits += 8; b = c[ci++]; }
-                    int nzero = nbits - NonzeroCount[(int)b];
-                    nbits -= nzero + 1;
-                    b ^= (uint)(1 << nbits);
-                    nbits -= fs;
-                    while (nbits < 0) { b = (b << 8) | c[ci++]; nbits += 8; }
-                    uint diff = ((uint)nzero << fs) | (b >> nbits);
-                    b &= (uint)((1 << nbits) - 1);
-                    diff = (diff & 1) == 0 ? diff >> 1 : ~(diff >> 1);
-                    lastpix = diff + lastpix;
-                    outArr[i] = (int)lastpix;
-                }
-            }
+            // A tile CFITSIO couldn't compress normally: native pixels, big-endian. For a float image
+            // that is always raw floats, even when the other tiles are quantized.
+            if (isFloat) return BytesToFloats(bytes, zbitpix, npix);
+            ints = BytesToInts(bytes, zbitpix, npix);
         }
-    }
-
-    private static bool GzipTile(byte[] seg, int start, int len, int[] outArr, int npix, int bytepix)
-    {
-        try
+        else if (cmp == "RICE_1")
         {
-            using var ms = new MemoryStream(seg, start, len);
-            using var gz = new GZipStream(ms, CompressionMode.Decompress);
-            var raw = new byte[npix * bytepix];
-            int total = 0, n;
-            while (total < raw.Length && (n = gz.Read(raw, total, raw.Length - total)) > 0) total += n;
-            if (total != raw.Length) return false;
+            ints = RiceDecompress(bytes, npix, blocksize, riceBytePix);
+        }
+        else // GZIP_1 / GZIP_2
+        {
+            var raw = Gunzip(bytes);
+            int intBitpix = isFloat ? 32 : zbitpix;                       // VariLab #125
+            if (cmp == "GZIP_2")
+                raw = Unshuffle(raw, (isFloat && !quantized ? Math.Abs(zbitpix) : Math.Abs(intBitpix)) / 8, npix);
+            if (isFloat && !quantized) return BytesToFloats(raw, zbitpix, npix);   // lossless float
+            ints = BytesToInts(raw, intBitpix, npix);
+        }
+        if (ints is null) return null;
+
+        var outv = new float[npix];
+        if (!isFloat)
+        {
             for (int i = 0; i < npix; i++)
-            {
-                int o = i * bytepix;
-                outArr[i] = bytepix switch
-                {
-                    2 => (short)((raw[o] << 8) | raw[o + 1]),
-                    4 => (raw[o] << 24) | (raw[o + 1] << 16) | (raw[o + 2] << 8) | raw[o + 3],
-                    _ => raw[o],
-                };
-            }
-            return true;
+                outv[i] = zblank is long nb && ints[i] == nb ? float.NaN : (float)(zero + scale * ints[i]);
+            return outv;
         }
-        catch { return false; }
+
+        // Un-quantize (CFITSIO unquantize_i4r4 / astropy): iseed = (row - 1) mod N with
+        // row = tileIndex + ZDITHER0; out = (q - rand[nextrand] + 0.5) * scale + zero, in double.
+        var rv = RandVal;
+        int iseed = (int)(((ditherRow - 1) % N_RANDOM + N_RANDOM) % N_RANDOM);
+        int nextrand = (int)(rv[iseed] * 500);
+        for (int i = 0; i < npix; i++)
+        {
+            int q = ints[i];
+            if (zblank is long nb && q == nb) outv[i] = float.NaN;
+            else if (dither2 && q == ZeroValue) outv[i] = 0f;
+            else if (dither) outv[i] = (float)(((double)q - rv[nextrand] + 0.5) * scale + zero);
+            else outv[i] = (float)(q * scale + zero);                     // NO_DITHER
+            if (!dither) continue;
+            nextrand++;
+            if (nextrand == N_RANDOM) { iseed++; if (iseed == N_RANDOM) iseed = 0; nextrand = (int)(rv[iseed] * 500); }
+        }
+        return outv;
+    }
+
+    /// <summary>The heap bytes a variable-length descriptor points at, or null if empty / out of range.</summary>
+    private static byte[]? HeapSlice(byte[] seg, long rowStart, Column col, long theap)
+    {
+        long nelem, hoff;
+        int o = (int)(rowStart + col.Offset);
+        if (col.Kind == 'P') { nelem = ReadI32BE(seg, o); hoff = ReadI32BE(seg, o + 4); }
+        else { nelem = ReadI64BE(seg, o); hoff = ReadI64BE(seg, o + 8); }
+        if (nelem <= 0) return null;
+        long start = theap + hoff;
+        if (start < 0 || start + nelem > seg.Length) return null;
+        var b = new byte[nelem];
+        Array.Copy(seg, start, b, 0, nelem);
+        return b;
+    }
+
+    // ── RICE_1 (CFITSIO ricecomp.c: fits_rdecomp_byte / _short / fits_rdecomp) ──────────────────
+    private static int[] RiceDecompress(byte[] c, int nx, int nblock, int pixelBytes)
+    {
+        (int fsbits, int fsmax) = pixelBytes switch { 1 => (3, 6), 2 => (4, 14), _ => (5, 25) };
+        int bbits = 1 << fsbits;
+        uint mask = pixelBytes switch { 1 => 0xFFu, 2 => 0xFFFFu, _ => 0xFFFFFFFFu };
+        var result = new int[nx];
+        if (nx == 0) return result;
+
+        int p = 0;
+        uint lastpix = 0;
+        for (int k = 0; k < pixelBytes; k++) lastpix = (lastpix << 8) | c[p++];
+        uint b = c[p++];
+        int nbits = 8;
+        for (int i = 0; i < nx;)
+        {
+            nbits -= fsbits;
+            while (nbits < 0) { b = (b << 8) | c[p++]; nbits += 8; }
+            int fs = (int)(b >> nbits) - 1;
+            b &= (uint)((1 << nbits) - 1);
+            int imax = Math.Min(i + nblock, nx);
+            if (fs < 0)
+            {
+                for (; i < imax; i++) result[i] = Sign(lastpix, pixelBytes);
+            }
+            else if (fs == fsmax)
+            {
+                for (; i < imax; i++)
+                {
+                    int k = bbits - nbits;
+                    uint diff = b << k;
+                    for (k -= 8; k >= 0; k -= 8) { b = c[p++]; diff |= b << k; }
+                    if (nbits > 0) { b = c[p++]; diff |= b >> (-k); b &= (uint)((1 << nbits) - 1); }
+                    else b = 0;
+                    diff = (diff & 1) == 0 ? diff >> 1 : ~(diff >> 1);
+                    lastpix = (diff + lastpix) & mask;
+                    result[i] = Sign(lastpix, pixelBytes);
+                }
+            }
+            else
+            {
+                for (; i < imax; i++)
+                {
+                    while (b == 0) { nbits += 8; b = c[p++]; }
+                    int nzero = nbits - NonzeroCount[(int)b];
+                    nbits -= nzero + 1;
+                    b ^= (uint)(1 << nbits);
+                    nbits -= fs;
+                    while (nbits < 0) { b = (b << 8) | c[p++]; nbits += 8; }
+                    uint diff = ((uint)nzero << fs) | (b >> nbits);
+                    b &= (uint)((1 << nbits) - 1);
+                    diff = (diff & 1) == 0 ? diff >> 1 : ~(diff >> 1);
+                    lastpix = (diff + lastpix) & mask;
+                    result[i] = Sign(lastpix, pixelBytes);
+                }
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Native type of the tile: 16-bit is signed (sign-extend, TransitLab #84), 8-bit is
+    /// unsigned (FITS BITPIX 8), 32-bit is signed.</summary>
+    private static int Sign(uint v, int pixelBytes) => pixelBytes switch
+    {
+        2 => unchecked((short)v),
+        1 => (int)v,
+        _ => unchecked((int)v),
+    };
+
+    // ── GZIP helpers ─────────────────────────────────────────────────────────────────────────────
+    private static byte[] Gunzip(byte[] compressed)
+    {
+        using var src = new MemoryStream(compressed);
+        using var gz = new GZipStream(src, CompressionMode.Decompress);
+        using var dst = new MemoryStream();
+        gz.CopyTo(dst);
+        return dst.ToArray();
+    }
+
+    /// <summary>GZIP_2 stores all most-significant bytes first, then the next, ... (CFITSIO
+    /// fits_unshuffle). Undo that before reading values (VariLab #126).</summary>
+    private static byte[] Unshuffle(byte[] raw, int elemBytes, int count)
+    {
+        if (elemBytes <= 1) return raw;
+        var outBytes = new byte[raw.Length];
+        int n = Math.Min(count, raw.Length / elemBytes);
+        for (int b = 0; b < elemBytes; b++)
+            for (int i = 0; i < n; i++)
+                outBytes[i * elemBytes + b] = raw[b * n + i];
+        return outBytes;
+    }
+
+    private static int[]? BytesToInts(byte[] raw, int bitpix, int count)
+    {
+        int bpp = Math.Abs(bitpix) / 8;
+        if (raw.Length < (long)count * bpp) return null;
+        var r = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            int o = i * bpp;
+            r[i] = bitpix switch
+            {
+                8 => raw[o],
+                16 => (short)((raw[o] << 8) | raw[o + 1]),
+                _ => (raw[o] << 24) | (raw[o + 1] << 16) | (raw[o + 2] << 8) | raw[o + 3],
+            };
+        }
+        return r;
+    }
+
+    private static float[]? BytesToFloats(byte[] raw, int bitpix, int count)
+    {
+        int bpp = Math.Abs(bitpix) / 8;
+        if (raw.Length < (long)count * bpp) return null;
+        var r = new float[count];
+        for (int i = 0; i < count; i++)
+        {
+            int o = i * bpp;
+            r[i] = bitpix == -64
+                ? (float)BitConverter.Int64BitsToDouble(ReadI64BE(raw, o))
+                : BitConverter.Int32BitsToSingle((raw[o] << 24) | (raw[o + 1] << 16) | (raw[o + 2] << 8) | raw[o + 3]);
+        }
+        return r;
     }
 
     /// <summary>Byte width of one row cell for a TFORM, and (for a variable-length array) the
@@ -390,11 +424,7 @@ public static class CompressedImage
         return v;
     }
 
-    private static double ReadF64BE(byte[] a, int o)
-    {
-        long bits = ReadI64BE(a, o);
-        return BitConverter.Int64BitsToDouble(bits);
-    }
+    private static double ReadF64BE(byte[] a, int o) => BitConverter.Int64BitsToDouble(ReadI64BE(a, o));
 
     private static bool ReadFully(Stream fs, byte[] buffer)
     {
@@ -416,6 +446,9 @@ public static class CompressedImage
     }
     private static int CardInt(IReadOnlyDictionary<string, string> cards, string key)
         => int.TryParse(CardStr(cards, key), out var v) ? v : 0;
+    private static long CardLong(IReadOnlyDictionary<string, string> cards, string key)
+        => long.TryParse(CardStr(cards, key), out var v) ? v
+         : NumericParse.TryParse(CardStr(cards, key), out var d) ? (long)d : 0;
     private static double CardDouble(IReadOnlyDictionary<string, string> cards, string key)
         => NumericParse.TryParse(CardStr(cards, key), out var v) ? v : 0.0;
 }

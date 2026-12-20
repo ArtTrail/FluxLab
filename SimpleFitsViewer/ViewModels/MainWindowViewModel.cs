@@ -1045,6 +1045,9 @@ public partial class MainWindowViewModel : ViewModelBase
         DiagnosticsLog.Log($"[File] Loaded {FileNameText} ({_width}x{_height}); WCS: {WcsStatusText}; "
                          + $"gain {GainText} ({GainSourceText}), ADU scale {AduScaleText}, "
                          + $"full well {FullWellText} ({FullWellSourceText}).");
+        if (_header.IsFromCompressedContainer)
+            DiagnosticsLog.Log($"[File] Tile-compressed: {CompressedImage.Describe(_header.Get("ZCMPTYPE").Trim().ToUpperInvariant())}"
+                             + (_header.Has("ZQUANTIZ") ? $", {_header.Get("ZQUANTIZ").Trim()}" : "") + ".");
         return true;
     }
 
