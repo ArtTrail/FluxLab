@@ -3,13 +3,11 @@
              xmlns:vm="using:SimpleFitsViewer.ViewModels"
              x:Class="SimpleFitsViewer.Views.BugReportView"
              x:DataType="vm:BugReportViewModel"
-             FontFamily="Arial"
              Background="{StaticResource BrushBg}">
 
     <UserControl.Styles>
         <Style Selector="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource BrushFg}"/>
-            <Setter Property="FontFamily" Value="Arial"/>
         </Style>
     </UserControl.Styles>
 

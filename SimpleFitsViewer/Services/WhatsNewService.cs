@@ -12,9 +12,7 @@ namespace SimpleFitsViewer.Services;
 /// </summary>
 public static class WhatsNewService
 {
-    private static string SeenFile => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "SimpleFitsViewer", "whatsnew_seen.txt");
+    private static string SeenFile => Path.Combine(AppPaths.ConfigDir, "whatsnew_seen.txt");
 
     /// <summary>True when the current version's notes have not yet been dismissed.</summary>
     public static bool ShouldShow()

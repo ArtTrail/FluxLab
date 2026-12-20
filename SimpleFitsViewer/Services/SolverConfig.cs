@@ -34,8 +34,7 @@ public sealed class SolverConfig
     /// ASTAP auto-search FOV (slower, and unreliable on small/odd images).</summary>
     public double AstapPixelScaleArcsec { get; set; }
 
-    private static string Dir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpleFitsViewer");
+    private static string Dir => AppPaths.ConfigDir;
     private static string FilePath => Path.Combine(Dir, "solver_config.json");
 
     public static SolverConfig Load()

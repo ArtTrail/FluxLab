@@ -13,10 +13,17 @@
         <local:ViewLocator/>
     </Application.DataTemplates>
 
-    <!-- Nord palette shared with StarFix / VariLab / TransitLab. Declared as resources so the
-         ecosystem-matched surfaces (header banner, About, User Guide, Revision History) can opt in
-         via {StaticResource}; the main photometry window keeps its own theme and is untouched. -->
+    <!-- Nord palette shared with StarFix / VariLab / TransitLab / FITS Calibrator. Since 3.0.0
+         (#28) every FluxLab window uses it, main photometry window included. -->
     <Application.Resources>
+        <!-- Fluent's accent (sliders, checkboxes, focus) set to Nord frost instead of Windows blue. -->
+        <Color x:Key="SystemAccentColor">#5e81ac</Color>
+        <Color x:Key="SystemAccentColorDark1">#4f6f96</Color>
+        <Color x:Key="SystemAccentColorDark2">#435d80</Color>
+        <Color x:Key="SystemAccentColorDark3">#3b4f6b</Color>
+        <Color x:Key="SystemAccentColorLight1">#81a1c1</Color>
+        <Color x:Key="SystemAccentColorLight2">#88c0d0</Color>
+        <Color x:Key="SystemAccentColorLight3">#8fbcbb</Color>
         <SolidColorBrush x:Key="BrushBg"     Color="#2e3440"/>
         <SolidColorBrush x:Key="BrushBg2"    Color="#3b4252"/>
         <SolidColorBrush x:Key="BrushField"  Color="#434c5e"/>
@@ -29,15 +36,125 @@
         <SolidColorBrush x:Key="BrushWarn"   Color="#ebcb8b"/>
         <SolidColorBrush x:Key="BrushOk"     Color="#a3be8c"/>
         <SolidColorBrush x:Key="BrushErr"    Color="#bf616a"/>
+        <!-- Field labels: a touch dimmer than values so the value column reads first. -->
+        <SolidColorBrush x:Key="BrushLabel"  Color="#d8dee9"/>
+        <!-- Destructive buttons (Delete, Clear): muted Nord red, readable white text. -->
+        <SolidColorBrush x:Key="BrushDanger" Color="#8f4a52"/>
+        <SolidColorBrush x:Key="BrushDangerHov" Color="#a8575f"/>
     </Application.Resources>
 
     <Application.Styles>
         <FluentTheme />
         <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
 
-        <!-- Opt-in classes only (each selector requires Classes="..."), so nothing here restyles
-             an existing control unless it asks for the class. Mirrors the siblings' App.axaml
-             classes, minus the implicit base-control styles that would recolor the main window. -->
+        <!-- ── Compact ecosystem look (#28), same as FITS Calibrator 3.0.0 ────────────────
+             Tighter controls, flat Nord colours, Segoe UI. Text is NOT made smaller than before:
+             body text stays at 14 and nothing in the app drops below 12.5. The User Guide and
+             Revision History set their own large text (20) locally and are not affected. -->
+        <Style Selector="Window">
+            <Setter Property="Background" Value="{StaticResource BrushBg}"/>
+            <Setter Property="FontFamily" Value="Segoe UI,Helvetica Neue,Arial"/>
+            <Setter Property="FontSize"   Value="14"/>
+        </Style>
+        <Style Selector="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource BrushFg}"/>
+            <Setter Property="FontFamily" Value="Segoe UI,Helvetica Neue,Arial"/>
+            <Setter Property="FontSize"   Value="14"/>
+        </Style>
+        <!-- Section heading inside a panel (Find Target, Geometry, Results ...). -->
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize"   Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource BrushAccent}"/>
+        </Style>
+        <Style Selector="TextBlock.label">
+            <Setter Property="Foreground" Value="{StaticResource BrushLabel}"/>
+        </Style>
+        <Style Selector="TextBlock.value">
+            <Setter Property="Foreground" Value="{StaticResource BrushFg}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+
+        <Style Selector="Button">
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment"   Value="Center"/>
+            <Setter Property="Background"  Value="{StaticResource BrushField}"/>
+            <Setter Property="Foreground"  Value="{StaticResource BrushFg}"/>
+            <Setter Property="BorderBrush" Value="#5b657a"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize"    Value="13.5"/>
+            <Setter Property="Padding"     Value="10,3"/>
+            <Setter Property="MinHeight"   Value="26"/>
+            <Setter Property="CornerRadius" Value="2"/>
+        </Style>
+        <Style Selector="Button:pointerover /template/ ContentPresenter">
+            <Setter Property="Background"  Value="{StaticResource BrushSep}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BrushBtnHov}"/>
+            <Setter Property="Foreground"  Value="{StaticResource BrushFg}"/>
+        </Style>
+        <Style Selector="Button.danger">
+            <Setter Property="Background"  Value="{StaticResource BrushDanger}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BrushDanger}"/>
+        </Style>
+        <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
+            <Setter Property="Background"  Value="{StaticResource BrushDangerHov}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BrushDangerHov}"/>
+        </Style>
+
+        <Style Selector="TextBox">
+            <Setter Property="FontFamily" Value="Segoe UI,Helvetica Neue,Arial"/>
+            <Setter Property="FontSize"   Value="13.5"/>
+            <Setter Property="MinHeight"    Value="26"/>
+            <Setter Property="Padding"      Value="6,3"/>
+            <Setter Property="CornerRadius" Value="2"/>
+        </Style>
+        <Style Selector="ComboBox">
+            <Setter Property="FontFamily" Value="Segoe UI,Helvetica Neue,Arial"/>
+            <Setter Property="FontSize"   Value="13.5"/>
+            <Setter Property="MinHeight"    Value="26"/>
+            <Setter Property="Padding"      Value="6,3"/>
+            <Setter Property="CornerRadius" Value="2"/>
+        </Style>
+        <Style Selector="NumericUpDown">
+            <Setter Property="FontFamily" Value="Segoe UI,Helvetica Neue,Arial"/>
+            <Setter Property="FontSize"   Value="13.5"/>
+            <Setter Property="MinHeight"    Value="26"/>
+            <Setter Property="Padding"      Value="6,3"/>
+            <Setter Property="CornerRadius" Value="2"/>
+        </Style>
+        <Style Selector="CheckBox">
+            <Setter Property="FontFamily" Value="Segoe UI,Helvetica Neue,Arial"/>
+            <Setter Property="FontSize"   Value="14"/>
+            <Setter Property="MinHeight"  Value="24"/>
+        </Style>
+        <Style Selector="RadioButton">
+            <Setter Property="FontFamily" Value="Segoe UI,Helvetica Neue,Arial"/>
+            <Setter Property="FontSize"   Value="14"/>
+            <Setter Property="MinHeight"  Value="24"/>
+        </Style>
+        <Style Selector="MenuItem">
+            <Setter Property="FontFamily" Value="Segoe UI,Helvetica Neue,Arial"/>
+            <Setter Property="FontSize"   Value="13.5"/>
+        </Style>
+        <Style Selector="ProgressBar">
+            <Setter Property="Background"   Value="{StaticResource BrushField}"/>
+            <Setter Property="CornerRadius" Value="2"/>
+        </Style>
+        <Style Selector="DataGrid">
+            <Setter Property="FontSize" Value="13.5"/>
+        </Style>
+        <Style Selector="DataGridColumnHeader">
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Foreground" Value="{StaticResource BrushAccent}"/>
+            <Setter Property="Background" Value="{StaticResource BrushBg2}"/>
+        </Style>
+        <!-- Lists (Diagnostics log): single-spaced rows. -->
+        <Style Selector="ListBoxItem">
+            <Setter Property="Padding"   Value="6,2"/>
+            <Setter Property="MinHeight" Value="0"/>
+        </Style>
+
+        <!-- Named classes used by the ecosystem surfaces (About, User Guide, Revision History). -->
         <Style Selector="TextBlock.title">
             <Setter Property="FontFamily" Value="Arial"/>
             <Setter Property="FontSize" Value="26"/>
@@ -64,16 +181,18 @@
         <Style Selector="Button.primary">
             <Setter Property="Background" Value="{StaticResource BrushAccent}"/>
             <Setter Property="Foreground" Value="{StaticResource BrushBg}"/>
-            <Setter Property="FontFamily" Value="Arial"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Padding" Value="14,6"/>
-            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="12,3"/>
+            <Setter Property="CornerRadius" Value="2"/>
+            <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
         </Style>
         <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{StaticResource BrushBtnHov}"/>
+            <Setter Property="Foreground" Value="{StaticResource BrushBg}"/>
         </Style>
         <Style Selector="Button.link">
+            <Setter Property="MinHeight" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Foreground" Value="{StaticResource BrushAccent}"/>
@@ -98,15 +217,17 @@
             <Setter Property="CornerRadius" Value="9"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Background" Value="#2c3350"/>
-            <Setter Property="Foreground" Value="#88bbff"/>
+            <Setter Property="Background" Value="{StaticResource BrushField}"/>
+            <Setter Property="Foreground" Value="{StaticResource BrushAccent}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
         <Style Selector="Button.help:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#3a4570"/>
+            <Setter Property="Background" Value="{StaticResource BrushSep}"/>
         </Style>
 
         <Style Selector="Button.fab">
@@ -118,6 +239,7 @@
             <Setter Property="Width" Value="48"/>
             <Setter Property="Height" Value="48"/>
             <Setter Property="Padding" Value="0"/>
+            <Setter Property="BorderThickness" Value="0"/>
             <!-- Centre the glyph in the circle. FluxLab has no global Button content-centering rule
                  (that would restyle the main window), so the fab sets it itself. -->
             <Setter Property="HorizontalContentAlignment" Value="Center"/>

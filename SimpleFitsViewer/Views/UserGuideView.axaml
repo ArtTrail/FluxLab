@@ -10,6 +10,14 @@
             <Setter Property="FontFamily" Value="Arial"/>
             <Setter Property="FontSize" Value="20"/>
         </Style>
+        <!-- The search row is one size (16): the box's watermark is a TextBlock and would
+             otherwise pick up the 20 above. -->
+        <Style Selector="TextBox#SearchBox">
+            <Setter Property="FontSize" Value="16"/>
+        </Style>
+        <Style Selector="TextBox#SearchBox /template/ TextBlock">
+            <Setter Property="FontSize" Value="16"/>
+        </Style>
     </UserControl.Styles>
 
     <Grid Background="{StaticResource BrushBg}">
@@ -24,9 +32,9 @@
                         <TextBlock x:Name="SearchStatus" DockPanel.Dock="Right" VerticalAlignment="Center"
                                    Classes="hint" Margin="10,0,0,0"/>
                         <Button DockPanel.Dock="Right" Content="Clear" Click="SearchClear_Click"
-                                Padding="12,4" Margin="6,0,0,0"/>
+                                FontSize="16" Margin="6,0,0,0"/>
                         <Button DockPanel.Dock="Right" Content="Find Next" Click="FindNext_Click"
-                                Padding="12,4" Margin="6,0,0,0"/>
+                                FontSize="16" Margin="6,0,0,0"/>
                         <TextBox x:Name="SearchBox" Watermark="Search guide" KeyDown="SearchBox_KeyDown"/>
                     </DockPanel>
                 </Border>

@@ -470,8 +470,6 @@ public partial class MainWindow : Window
         {
             Text = message,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.White,
-            FontSize = 14,
         });
 
         var buttons = new StackPanel
@@ -483,7 +481,8 @@ public partial class MainWindow : Window
         if (info is not null)
         {
             var url = info.ReleaseUrl;
-            var open = new Button { Content = "Open Download Page", Padding = new Thickness(12, 6) };
+            var open = new Button { Content = "Open Download Page" };
+            open.Classes.Add("primary");
             open.Click += (_, _) =>
             {
                 DiagnosticsLog.Log($"[Update] Opening release page: {url}");
@@ -491,7 +490,7 @@ public partial class MainWindow : Window
             };
             buttons.Children.Add(open);
         }
-        var close = new Button { Content = "Close", Padding = new Thickness(12, 6) };
+        var close = new Button { Content = "Close" };
         close.Click += (_, _) => win?.Close();
         buttons.Children.Add(close);
         stack.Children.Add(buttons);
@@ -503,7 +502,6 @@ public partial class MainWindow : Window
             SizeToContent = SizeToContent.Height,
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = new SolidColorBrush(Color.Parse("#252535")),
             Content = stack,
         };
         win.Show(this);

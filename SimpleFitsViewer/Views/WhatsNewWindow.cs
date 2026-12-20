@@ -17,20 +17,19 @@ public class WhatsNewWindow : Window
         MaxHeight = 640;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
-        Background = new SolidColorBrush(Color.Parse("#1e1e2e"));
 
         var heading = new TextBlock
         {
             Text = $"What's new in FluxLab v{entry.Version}",
-            Foreground = new SolidColorBrush(Color.Parse("#66aaff")),
-            FontWeight = FontWeight.Bold,
+            Foreground = new SolidColorBrush(Color.Parse("#88c0d0")),
+            FontWeight = FontWeight.SemiBold,
             FontSize = 18,
             Margin = new Avalonia.Thickness(20, 18, 20, 2),
         };
         var dateLine = new TextBlock
         {
             Text = entry.Date,
-            Foreground = new SolidColorBrush(Color.Parse("#8888bb")),
+            Foreground = new SolidColorBrush(Color.Parse("#8892a0")),
             FontStyle = FontStyle.Italic,
             Margin = new Avalonia.Thickness(20, 0, 20, 10),
         };
@@ -42,12 +41,11 @@ public class WhatsNewWindow : Window
             var dot = new TextBlock
             {
                 Text = "•  ",
-                Foreground = new SolidColorBrush(Color.Parse("#66aaff")),
+                Foreground = new SolidColorBrush(Color.Parse("#88c0d0")),
             };
             var body = new TextBlock
             {
                 Text = b,
-                Foreground = new SolidColorBrush(Color.Parse("#d8d8f0")),
                 TextWrapping = TextWrapping.Wrap,
             };
             Grid.SetColumn(dot, 0);
@@ -66,10 +64,9 @@ public class WhatsNewWindow : Window
         var gotIt = new Button
         {
             Content = "Got it",
-            Background = new SolidColorBrush(Color.Parse("#2a6fb0")),
-            Foreground = Brushes.White,
-            Padding = new Avalonia.Thickness(18, 5),
+            MinWidth = 80,
         };
+        gotIt.Classes.Add("primary");
         gotIt.Click += (_, _) => Close();
 
         var buttonRow = new StackPanel

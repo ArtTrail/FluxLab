@@ -39,8 +39,7 @@ public partial class MainWindowViewModel : ViewModelBase
     /// MigrateLegacyProfiles below moves any old beside-the-exe files across on first run, so
     /// nobody has to notice this happened.
     /// </summary>
-    private static readonly string AppDataDir = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpleFitsViewer");
+    private static readonly string AppDataDir = AppPaths.ConfigDir;
 
     private static readonly string ProfilePath =
         System.IO.Path.Combine(AppDataDir, "camera_profile.json");
@@ -521,7 +520,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty] private string _targetNameText = "";
     [ObservableProperty] private string _targetStatusText = "";
-    [ObservableProperty] private IBrush _targetStatusColor = Brushes.Gray;
+    [ObservableProperty] private IBrush _targetStatusColor = StatusNeutral;
     [ObservableProperty] private bool _isResolvingTarget;
 
     /// <summary>The OBJECT value this class last auto-filled into TargetNameText. Kept so the next
@@ -555,25 +554,25 @@ public partial class MainWindowViewModel : ViewModelBase
     private async Task FindTargetAsync()
     {
         string name = TargetNameText.Trim();
-        if (name.Length == 0) { SetTargetStatus("Type a target name first.", Brushes.Orange); return; }
-        if (_pixels.Length == 0) { SetTargetStatus("Open a FITS file first.", Brushes.Orange); return; }
+        if (name.Length == 0) { SetTargetStatus("Type a target name first.", StatusWarn); return; }
+        if (_pixels.Length == 0) { SetTargetStatus("Open a FITS file first.", StatusWarn); return; }
         if (_wcs is null)
         {
             SetTargetStatus("This frame has no WCS -- a name can't be turned into a pixel position. "
-                          + "Plate solve it first.", Brushes.Orange);
+                          + "Plate solve it first.", StatusWarn);
             return;
         }
 
         IsResolvingTarget = true;
         try
         {
-            var progress = new Progress<string>(m => SetTargetStatus(m, Brushes.Gray));
+            var progress = new Progress<string>(m => SetTargetStatus(m, StatusNeutral));
             var hit = await TargetResolverService.ResolveAsync(name, progress);
 
             if (hit is null)
             {
                 SetTargetStatus($"'{name}' not found in VSX, NEA, or SIMBAD. "
-                              + "See Tools > Diagnostics for what each service returned.", Brushes.Orange);
+                              + "See Tools > Diagnostics for what each service returned.", StatusWarn);
                 return;
             }
 
@@ -594,7 +593,7 @@ public partial class MainWindowViewModel : ViewModelBase
             string gaiaNote = "";
             if (frameEpoch is not null)
             {
-                SetTargetStatus($"Found {hit.MatchedName} ({hit.Source}) -- checking Gaia DR3 for its proper motion…", Brushes.Gray);
+                SetTargetStatus($"Found {hit.MatchedName} ({hit.Source}) -- checking Gaia DR3 for its proper motion…", StatusNeutral);
                 var cone = await GaiaProperMotionService.ConeAsync(hit.Ra, hit.Dec);
                 var m = cone is null ? null : GaiaTargetMatch.Match(cone, hit.Ra, hit.Dec, hit.EpochJyear, hit.Mag);
                 if (m is { } gm && gm.Source.PmRa is double gpr && gm.Source.PmDec is double gpd)
@@ -642,7 +641,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 double dy = py < 0 ? -py : (py >= _height ? py - (_height - 1) : 0);
                 SetTargetStatus($"{hit.MatchedName} ({hit.Source}) is at {coords}, which falls "
                               + $"outside this frame -- {Math.Max(dx, dy):F0} px past the edge "
-                              + $"(x={px:F1}, y={py:F1} in a {_width}x{_height} image).", Brushes.Orange);
+                              + $"(x={px:F1}, y={py:F1} in a {_width}x{_height} image).", StatusWarn);
                 DiagnosticsLog.Log($"[FindTarget] '{name}' -> {hit.MatchedName} at {coords} maps to "
                                  + $"x={px:F2}, y={py:F2}, outside {_width}x{_height}.");
                 return;
@@ -664,7 +663,7 @@ public partial class MainWindowViewModel : ViewModelBase
             {
                 note = "no star-like signal within " + $"{searchPx} px -- aperture placed at the "
                      + "catalogue position with its existing geometry";
-                color = Brushes.Orange;
+                color = StatusWarn;
             }
             else
             {
@@ -677,7 +676,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 note = $"locked on a star {moved:F1} px ({movedArcsec:F2}\") away and auto-sized";
                 // Past ~3" the lock is far enough from the catalogue position to be a different
                 // star rather than residual astrometric error, so it's flagged for a look.
-                color = movedArcsec <= 3.0 ? Brushes.LightGreen : Brushes.Orange;
+                color = movedArcsec <= 3.0 ? StatusOk : StatusWarn;
                 if (movedArcsec > 3.0) note += " -- check this is the right star";
             }
 
@@ -691,7 +690,7 @@ public partial class MainWindowViewModel : ViewModelBase
         catch (Exception ex)
         {
             DiagnosticsLog.LogException($"Finding target '{name}'", ex);
-            SetTargetStatus($"Lookup failed: {ex.Message}", Brushes.Orange);
+            SetTargetStatus($"Lookup failed: {ex.Message}", StatusWarn);
         }
         finally
         {
@@ -703,7 +702,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty] private bool _isSolving;
     [ObservableProperty] private string _solveStatusText = "";
-    [ObservableProperty] private IBrush _solveStatusColor = Brushes.Gray;
+    [ObservableProperty] private IBrush _solveStatusColor = StatusNeutral;
 
     private void SetSolveStatus(string message, IBrush color)
     {
@@ -723,11 +722,11 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         // #16: wipe the previous solve's status the instant a new solve is initiated, so a stale
         // "Solved (RMS ...)" or error line never lingers next to a fresh attempt.
-        SetSolveStatus("—", Brushes.Gray);
+        SetSolveStatus("—", StatusNeutral);
 
         if (_pixels.Length == 0 || _currentFilePath is null)
         {
-            SetSolveStatus("Open a FITS file first.", Brushes.Orange);
+            SetSolveStatus("Open a FITS file first.", StatusWarn);
             return;
         }
 
@@ -744,7 +743,7 @@ public partial class MainWindowViewModel : ViewModelBase
             if (astapExe is null || !System.IO.File.Exists(astapExe))
             {
                 SetSolveStatus("ASTAP wasn't found. Install ASTAP (with a star database), or set its "
-                             + "path in Tools > Plate Solver.", Brushes.Orange);
+                             + "path in Tools > Plate Solver.", StatusWarn);
                 return;
             }
         }
@@ -754,13 +753,13 @@ public partial class MainWindowViewModel : ViewModelBase
             if (!loc.SolverFound)
             {
                 SetSolveStatus("StarFix's solver wasn't found. Install StarFix, set its path in "
-                             + "Tools > Plate Solver, or switch the solver to ASTAP there.", Brushes.Orange);
+                             + "Tools > Plate Solver, or switch the solver to ASTAP there.", StatusWarn);
                 return;
             }
             if (!loc.CatalogFound)
             {
                 SetSolveStatus("StarFix's Gaia catalog wasn't found. Download it in StarFix, or set its "
-                             + "path in Tools > Plate Solver.", Brushes.Orange);
+                             + "path in Tools > Plate Solver.", StatusWarn);
                 return;
             }
         }
@@ -779,21 +778,21 @@ public partial class MainWindowViewModel : ViewModelBase
                 {
                     SetSolveStatus("This frame has no RA/DEC in its header, so StarFix has no "
                                  + "starting point. Type the target name in the Find Target box below, "
-                                 + "then press Plate Solve again (not Find).", Brushes.Orange);
+                                 + "then press Plate Solve again (not Find).", StatusWarn);
                     return;
                 }
                 // ASTAP: proceed with no hint (blind solve within the FOV).
             }
             else
             {
-                SetSolveStatus($"No header position -- resolving '{name}' for a solve hint…", Brushes.Gray);
+                SetSolveStatus($"No header position -- resolving '{name}' for a solve hint…", StatusNeutral);
                 var hit = await TargetResolverService.ResolveAsync(name);
                 if (hit is null)
                 {
                     if (!useAstap)
                     {
                         SetSolveStatus($"No header position and '{name}' didn't resolve, so there's no "
-                                     + "solve hint. See Tools > Diagnostics.", Brushes.Orange);
+                                     + "solve hint. See Tools > Diagnostics.", StatusWarn);
                         return;
                     }
                     // ASTAP: proceed blind.
@@ -803,7 +802,7 @@ public partial class MainWindowViewModel : ViewModelBase
         }
 
         IsSolving = true;
-        SetSolveStatus(useAstap ? "Plate solving with ASTAP…" : "Plate solving with StarFix…", Brushes.Gray);
+        SetSolveStatus(useAstap ? "Plate solving with ASTAP…" : "Plate solving with StarFix…", StatusNeutral);
         try
         {
             string path = _currentFilePath;
@@ -825,7 +824,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
             if (!result.Ok)
             {
-                SetSolveStatus(result.Message, Brushes.Orange);
+                SetSolveStatus(result.Message, StatusWarn);
                 return;
             }
 
@@ -844,12 +843,12 @@ public partial class MainWindowViewModel : ViewModelBase
 
             SetSolveStatus(_wcs is not null ? result.Message
                 : result.Message + " (but the written WCS didn't parse back -- see Diagnostics).",
-                _wcs is not null ? Brushes.LightGreen : Brushes.Orange);
+                _wcs is not null ? StatusOk : StatusWarn);
         }
         catch (Exception ex)
         {
             DiagnosticsLog.LogException($"Plate solving {_currentFilePath}", ex);
-            SetSolveStatus($"Solve failed: {ex.Message}", Brushes.Orange);
+            SetSolveStatus($"Solve failed: {ex.Message}", StatusWarn);
         }
         finally
         {
@@ -864,28 +863,34 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _meterStateText = "—";
     [ObservableProperty] private string _meterDetailText = "";
     [ObservableProperty] private string _meterRecommendationText = "";
-    [ObservableProperty] private IBrush _meterColor = Brushes.White;
+    [ObservableProperty] private IBrush _meterColor = TextFg;
 
     // Graphical meter bars: fill 0-100, colour by zone, plus a text label. Saturation = peak vs full
     // well (green<70 / amber 70-85 / red>=85, tick at 85). Signal = electrons vs target as a % of
     // target (amber<70 / green>=70, tick at 70 = 0.7x target).
     [ObservableProperty] private double _satBarValue;
-    [ObservableProperty] private IBrush _satBarBrush = Brushes.Gray;
+    [ObservableProperty] private IBrush _satBarBrush = StatusNeutral;
     [ObservableProperty] private string _satBarLabel = "—";
     [ObservableProperty] private double _signalBarValue;
-    [ObservableProperty] private IBrush _signalBarBrush = Brushes.Gray;
+    [ObservableProperty] private IBrush _signalBarBrush = StatusNeutral;
     [ObservableProperty] private string _signalBarLabel = "—";
 
-    private static readonly IBrush BarGreen = new SolidColorBrush(Color.Parse("#3fae5a"));
-    private static readonly IBrush BarAmber = new SolidColorBrush(Color.Parse("#d9a520"));
-    private static readonly IBrush BarRed   = new SolidColorBrush(Color.Parse("#d0503f"));
-    private static readonly IBrush BarBlue  = new SolidColorBrush(Color.Parse("#4a90d9"));
+    // Nord palette (#28), the same values as App.axaml's BrushOk / BrushWarn / BrushErr.
+    private static readonly IBrush BarGreen = new SolidColorBrush(Color.Parse("#a3be8c"));
+    private static readonly IBrush BarAmber = new SolidColorBrush(Color.Parse("#ebcb8b"));
+    private static readonly IBrush BarRed   = new SolidColorBrush(Color.Parse("#bf616a"));
+    private static readonly IBrush BarBlue  = new SolidColorBrush(Color.Parse("#81a1c1"));
+    /// <summary>Status-line colours: neutral (hint grey), attention (Nord yellow), success (Nord green).</summary>
+    private static readonly IBrush StatusNeutral = new SolidColorBrush(Color.Parse("#8892a0"));
+    private static readonly IBrush StatusWarn    = new SolidColorBrush(Color.Parse("#ebcb8b"));
+    private static readonly IBrush StatusOk      = new SolidColorBrush(Color.Parse("#a3be8c"));
+    private static readonly IBrush TextFg        = new SolidColorBrush(Color.Parse("#eceff4"));
 
     // Exposure planner (v2.3.0): set-once advice for unattended sequences. Headline = the
     // recommended exposure; detail = the risk at best-case seeing.
     [ObservableProperty] private string _plannerHeadlineText = "Open a frame and measure a star.";
     [ObservableProperty] private string _plannerDetailText = "";
-    [ObservableProperty] private IBrush _plannerColor = Brushes.Gray;
+    [ObservableProperty] private IBrush _plannerColor = StatusNeutral;
     // Mode toggle: two radio buttons bound to these (Margin is the default). Setting either updates
     // the profile and recomputes.
     [ObservableProperty] private bool _plannerMarginMode = true;
@@ -1072,7 +1077,7 @@ public partial class MainWindowViewModel : ViewModelBase
         // A previous image's "Solved (RMS ...)" / error line must not linger against a newly loaded
         // frame. (#16 cleared it on a new *solve*; this clears it on a new *image*.) The WCS line
         // above already reflects whether THIS frame carries a solution.
-        SetSolveStatus("—", Brushes.Gray);
+        SetSolveStatus("—", StatusNeutral);
         CursorText = "";
         SeedTargetNameFromHeader();
         SyncProfileTextFromResolved();
@@ -1672,7 +1677,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 BarGreen;
             SatBarLabel = $"{sat:F0}% {m.SaturationBasis}";
         }
-        else { SatBarValue = 0; SatBarBrush = Brushes.Gray; SatBarLabel = "— (set gain)"; }
+        else { SatBarValue = 0; SatBarBrush = StatusNeutral; SatBarLabel = "— (set gain)"; }
 
         // Signal bar: total electrons vs target, as a % of target (clamped to 100 = target reached).
         if (result.Electrons is double el && _profile.TargetElectrons > 0)
@@ -1690,7 +1695,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 ? $"{el / _profile.TargetElectrons:F2}x target · SNR {snrVal:F0}"
                 : $"{el / _profile.TargetElectrons:F2}x target";
         }
-        else { SignalBarValue = 0; SignalBarBrush = Brushes.Gray; SignalBarLabel = "— (set gain)"; }
+        else { SignalBarValue = 0; SignalBarBrush = StatusNeutral; SignalBarLabel = "— (set gain)"; }
 
         UpdatePlanner(result);
     }
@@ -1714,7 +1719,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
         PlannerHeadlineText = p.Available ? p.Headline : "Exposure planner";
         PlannerDetailText = p.Detail;
-        PlannerColor = !p.Available ? Brushes.Gray : p.Risk switch
+        PlannerColor = !p.Available ? StatusNeutral : p.Risk switch
         {
             PlannerRisk.High => BarRed,
             PlannerRisk.Moderate => BarAmber,
@@ -1735,10 +1740,10 @@ public partial class MainWindowViewModel : ViewModelBase
     private static Color StateColor(ExposureMeterState s) => s switch
     {
         ExposureMeterState.TooFaint or ExposureMeterState.NearSaturation
-            or ExposureMeterState.Saturated => Color.Parse("#ff5555"),
-        ExposureMeterState.LowSignal => Color.Parse("#ffcc55"),
-        ExposureMeterState.ExcessSignal => Color.Parse("#66aaff"),
-        _ => Color.Parse("#55dd77"),
+            or ExposureMeterState.Saturated => Color.Parse("#bf616a"),
+        ExposureMeterState.LowSignal => Color.Parse("#ebcb8b"),
+        ExposureMeterState.ExcessSignal => Color.Parse("#88c0d0"),
+        _ => Color.Parse("#a3be8c"),
     };
 
     private void ClearResults()
@@ -1748,10 +1753,10 @@ public partial class MainWindowViewModel : ViewModelBase
         ApertureRaDecText = "—";
         MeterStateText = "—";
         MeterRecommendationText = "";
-        MeterColor = Brushes.White;
-        SatBarValue = 0; SatBarBrush = Brushes.Gray; SatBarLabel = "—";
-        SignalBarValue = 0; SignalBarBrush = Brushes.Gray; SignalBarLabel = "—";
-        PlannerHeadlineText = "Exposure planner"; PlannerDetailText = ""; PlannerColor = Brushes.Gray;
+        MeterColor = TextFg;
+        SatBarValue = 0; SatBarBrush = StatusNeutral; SatBarLabel = "—";
+        SignalBarValue = 0; SignalBarBrush = StatusNeutral; SignalBarLabel = "—";
+        PlannerHeadlineText = "Exposure planner"; PlannerDetailText = ""; PlannerColor = StatusNeutral;
         UpdateApertureOverlay();
     }
 
@@ -1848,9 +1853,10 @@ public partial class MainWindowViewModel : ViewModelBase
                     int bin = x * bins / w;
                     double barHeight = Math.Log(1 + counts[bin]) / maxLog * h;
                     bool lit = (h - y) <= barHeight;
-                    byte r = lit ? (byte)0x55 : (byte)0x14;
-                    byte g = lit ? (byte)0xaa : (byte)0x14;
-                    byte bl = lit ? (byte)0xff : (byte)0x20;
+                    // Nord (#28): frost #88c0d0 bars on a ground a shade darker than the window (#242933).
+                    byte r = lit ? (byte)0x88 : (byte)0x24;
+                    byte g = lit ? (byte)0xc0 : (byte)0x29;
+                    byte bl = lit ? (byte)0xd0 : (byte)0x33;
                     int o = x * 4;
                     row[o + 0] = bl; row[o + 1] = g; row[o + 2] = r; row[o + 3] = 255;
                 }

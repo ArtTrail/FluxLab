@@ -38,7 +38,6 @@ public class PlateSolverSettingsWindow : Window
         Width = 680;
         Height = 560;
         CanResize = false;
-        Background = new SolidColorBrush(Color.Parse("#2e3440"));
 
         _solverBox = Field(_cfg.SolverExePath);
         _catalogBox = Field(_cfg.CatalogDir);
@@ -47,11 +46,11 @@ public class PlateSolverSettingsWindow : Window
         _astapScaleBox = new TextBox
         {
             Text = _cfg.AstapPixelScaleArcsec > 0 ? _cfg.AstapPixelScaleArcsec.ToString("0.###", CultureInfo.InvariantCulture) : "",
-            Watermark = "(optional, arcsec/pixel)", FontFamily = new FontFamily("Arial"),
+            Watermark = "(optional, arcsec/pixel)",
         };
         _status = new TextBlock
         {
-            TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Arial"), FontSize = 13,
+            TextWrapping = TextWrapping.Wrap, FontSize = 13.5,
             Margin = new Avalonia.Thickness(0, 8, 0, 0),
         };
 
@@ -62,8 +61,8 @@ public class PlateSolverSettingsWindow : Window
                               + "database. Leave a path blank to auto-detect a standard install."));
 
         // Solver chooser.
-        _starfixRadio = new RadioButton { Content = "StarFix", GroupName = "Solver", IsChecked = !astap, Foreground = Brushes.White };
-        _astapRadio = new RadioButton { Content = "ASTAP", GroupName = "Solver", IsChecked = astap, Foreground = Brushes.White };
+        _starfixRadio = new RadioButton { Content = "StarFix", GroupName = "Solver", IsChecked = !astap };
+        _astapRadio = new RadioButton { Content = "ASTAP", GroupName = "Solver", IsChecked = astap };
         _starfixRadio.IsCheckedChanged += (_, _) => UpdatePanels();
         _astapRadio.IsCheckedChanged += (_, _) => UpdatePanels();
         var radioRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Avalonia.Thickness(0, 4, 0, 8) };
@@ -91,11 +90,12 @@ public class PlateSolverSettingsWindow : Window
 
         panel.Children.Add(_status);
 
-        var saveBtn = new Button { Content = "Save", Padding = new Avalonia.Thickness(16, 4) };
+        var saveBtn = new Button { Content = "Save", MinWidth = 72 };
+        saveBtn.Classes.Add("primary");
         saveBtn.Click += (_, _) => { Save(); RefreshStatus(); };
         var closeBtn = new Button
         {
-            Content = "Close", Padding = new Avalonia.Thickness(16, 4), Margin = new Avalonia.Thickness(8, 0, 0, 0),
+            Content = "Close", MinWidth = 72, Margin = new Avalonia.Thickness(8, 0, 0, 0),
         };
         closeBtn.Click += (_, _) => Close();
         var btnRow = new StackPanel
@@ -121,23 +121,23 @@ public class PlateSolverSettingsWindow : Window
 
     private static TextBlock Heading(string t) => new()
     {
-        Text = t, FontFamily = new FontFamily("Arial"), FontSize = 20, FontWeight = FontWeight.Bold,
+        Text = t, FontSize = 17, FontWeight = FontWeight.SemiBold,
         Foreground = new SolidColorBrush(Color.Parse("#88c0d0")),
     };
     private static TextBlock Hint(string t) => new()
     {
-        Text = t, FontFamily = new FontFamily("Arial"), FontSize = 13, FontStyle = FontStyle.Italic,
+        Text = t, FontSize = 13.5, FontStyle = FontStyle.Italic,
         Foreground = new SolidColorBrush(Color.Parse("#8892a0")), TextWrapping = TextWrapping.Wrap,
         Margin = new Avalonia.Thickness(0, 0, 0, 8),
     };
     private static TextBlock Label(string t) => new()
     {
-        Text = t, FontFamily = new FontFamily("Arial"), FontSize = 13,
+        Text = t, FontSize = 13.5,
         Foreground = new SolidColorBrush(Color.Parse("#eceff4")), Margin = new Avalonia.Thickness(0, 6, 0, 0),
     };
     private static TextBox Field(string? v) => new()
     {
-        Text = v ?? "", Watermark = "(auto-detect)", FontFamily = new FontFamily("Arial"),
+        Text = v ?? "", Watermark = "(auto-detect)",
     };
 
     private Control PathRow(TextBox box, bool browseFolder, string pickerTitle)

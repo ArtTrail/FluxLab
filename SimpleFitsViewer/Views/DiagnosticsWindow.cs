@@ -21,14 +21,12 @@ public class DiagnosticsWindow : Window
         Title = "Diagnostics";
         Width = 720;
         Height = 520;
-        Background = new SolidColorBrush(Color.Parse("#1e1e2e"));
-
-        var entryFg = new SolidColorBrush(Color.Parse("#d8d8f0"));
+        var entryFg = new SolidColorBrush(Color.Parse("#eceff4"));
         var entryFont = new FontFamily("Consolas,Menlo,monospace");
         var listBox = new ListBox
         {
             ItemsSource = DiagnosticsLog.Entries,
-            Background = new SolidColorBrush(Color.Parse("#141420")),
+            Background = new SolidColorBrush(Color.Parse("#3b4252")),
             Margin = new Avalonia.Thickness(12),
             ItemTemplate = new FuncDataTemplate<string>((text, _) => new TextBlock
             {
@@ -36,7 +34,7 @@ public class DiagnosticsWindow : Window
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = entryFg,
                 FontFamily = entryFont,
-                FontSize = 12,
+                FontSize = 12.5,
             }, supportsRecycling: true),
         };
         // Forbid horizontal scrolling and stretch each row to the list width, so the wrapping
@@ -47,15 +45,15 @@ public class DiagnosticsWindow : Window
             Setters = { new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) },
         });
 
-        var saveButton = new Button { Content = "Save Log", Padding = new Avalonia.Thickness(12, 4) };
+        var saveButton = new Button { Content = "Save Log" };
         saveButton.Click += async (_, _) => await SaveLogAsync();
 
         var clearButton = new Button
         {
-            Content = "Clear", Padding = new Avalonia.Thickness(12, 4),
-            Background = new SolidColorBrush(Color.Parse("#6a1a1a")), Foreground = Brushes.White,
+            Content = "Clear",
             Margin = new Avalonia.Thickness(8, 0, 0, 0),
         };
+        clearButton.Classes.Add("danger");
         clearButton.Click += (_, _) => DiagnosticsLog.Entries.Clear();
 
         var buttonRow = new StackPanel
@@ -69,12 +67,12 @@ public class DiagnosticsWindow : Window
 
         var titleBar = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#1b3f6b")),
-            Padding = new Avalonia.Thickness(0, 8),
+            Background = new SolidColorBrush(Color.Parse("#3b4252")),
+            Padding = new Avalonia.Thickness(0, 6),
             Child = new TextBlock
             {
-                Text = "Diagnostics", Foreground = Brushes.White, FontWeight = FontWeight.Bold,
-                FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center,
+                Text = "Diagnostics", Foreground = new SolidColorBrush(Color.Parse("#88c0d0")), FontWeight = FontWeight.SemiBold,
+                FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center,
             },
         };
 

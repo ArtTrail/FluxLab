@@ -16,12 +16,10 @@ public class ConfirmWindow : Window
         Width = 420;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
-        Background = new SolidColorBrush(Color.Parse("#1e1e2e"));
 
         var text = new TextBlock
         {
             Text = message,
-            Foreground = new SolidColorBrush(Color.Parse("#d8d8f0")),
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             Margin = new Avalonia.Thickness(16),
         };
@@ -29,16 +27,15 @@ public class ConfirmWindow : Window
         var yesButton = new Button
         {
             Content = "Yes",
-            Background = new SolidColorBrush(Color.Parse("#1a6a30")),
-            Foreground = Brushes.White,
-            Padding = new Avalonia.Thickness(14, 4),
+            MinWidth = 64,
         };
+        yesButton.Classes.Add("primary");
         yesButton.Click += (_, _) => { _result = true; Close(); };
 
         var noButton = new Button
         {
             Content = "No",
-            Padding = new Avalonia.Thickness(14, 4),
+            MinWidth = 64,
             Margin = new Avalonia.Thickness(8, 0, 0, 0),
         };
         noButton.Click += (_, _) => { _result = false; Close(); };
