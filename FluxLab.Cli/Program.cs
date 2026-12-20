@@ -72,7 +72,7 @@ internal static class Program
         // ── Camera profile: load, resolve from the header/pixels, then apply explicit overrides ──
         var profile = opt.ProfilePath is { } pp ? CameraProfile.LoadFromJson(pp) : new CameraProfile();
 
-        CameraProfileResolver.ResolveAduScale(profile, header, px);
+        CameraProfileResolver.ResolveAduScale(profile, header, px, w, h);
         CameraProfileResolver.ResolveGain(profile, header);
         if (opt.Gain is { } g) { profile.GainEPerAdu = g; profile.GainSource = "manual (CLI)"; }
         CameraProfileResolver.ResolveFullWell(profile, header);
@@ -112,7 +112,7 @@ internal static class Program
         }
 
         // ── Centroid + aperture ─────────────────────────────────────────────────────────────────
-        var c = StarCentroid.TryCentroid(px, w, h, seedX, seedY, profile.GainEPerAdu, peakSearch);
+        var c = StarCentroid.TryCentroid(px, w, h, seedX, seedY, profile.EffectiveGainEPerStoredUnit, peakSearch);
         bool starFound = c is not null;
         ApertureGeometry aperture = c is { } cen
             ? new ApertureGeometry(cen.CenterX, cen.CenterY, cen.Radius, cen.AnnulusInner, cen.AnnulusOuter).Normalized()
@@ -170,6 +170,7 @@ internal static class Program
                 ["gainEPerAdu"] = profile.GainEPerAdu,
                 ["gainSource"] = profile.GainSource,
                 ["aduScale"] = profile.AduScale,
+                ["effectiveGainEPerStoredUnit"] = profile.EffectiveGainEPerStoredUnit,
                 ["aduScaleSource"] = profile.AduScaleSource,
                 ["fullWellElectrons"] = Round(profile.FullWellElectrons, 1),
                 ["fullWellSource"] = profile.FullWellSource,

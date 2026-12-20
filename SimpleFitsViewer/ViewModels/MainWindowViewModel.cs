@@ -351,6 +351,9 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _exposureText = "—";
     [ObservableProperty] private string _aduScaleSourceText = "—";
     [ObservableProperty] private string _gainSourceText = "—";
+    /// <summary>#31: electrons per stored pixel unit (Gain / ADU scale), shown beside Gain and ADU
+    /// scale so it matches the single gain number VariLab shows.</summary>
+    [ObservableProperty] private string _effectiveGainText = "—";
     [ObservableProperty] private string _fullWellSourceText = "—";
     [ObservableProperty] private string _colorFilterText = "—";
     [ObservableProperty] private string _wcsStatusText = "—";
@@ -899,7 +902,8 @@ public partial class MainWindowViewModel : ViewModelBase
         _dataMax = finite.Length > 0 ? finite.Max() : 1.0;
         ComputeStretchRange(finite);
 
-        CameraProfileResolver.ResolveAduScale(_profile, _header, _pixels);
+        var aduNote = CameraProfileResolver.ResolveAduScale(_profile, _header, _pixels, _width, _height);
+        if (aduNote is not null) DiagnosticsLog.Log($"[ADU scale] {aduNote}");
         CameraProfileResolver.ResolveGain(_profile, _header);
         CameraProfileResolver.ResolveFullWell(_profile, _header);   // depends on both of the above
         ColorFilterText = CameraProfileResolver.DescribeColorFilter(_header);
@@ -1192,8 +1196,8 @@ public partial class MainWindowViewModel : ViewModelBase
         if (_pixels.Length == 0) return false;
 
         var found = peakSearchRadius is { } searchPx
-            ? StarCentroid.TryCentroid(_pixels, _width, _height, px, py, _profile.GainEPerAdu, searchPx)
-            : StarCentroid.TryCentroid(_pixels, _width, _height, px, py, _profile.GainEPerAdu);
+            ? StarCentroid.TryCentroid(_pixels, _width, _height, px, py, _profile.EffectiveGainEPerStoredUnit, searchPx)
+            : StarCentroid.TryCentroid(_pixels, _width, _height, px, py, _profile.EffectiveGainEPerStoredUnit);
         if (found is { } r)
         {
             _apertureCenter = (r.CenterX, r.CenterY);
@@ -1302,6 +1306,7 @@ public partial class MainWindowViewModel : ViewModelBase
         GainSourceText = string.IsNullOrEmpty(_profile.GainSource) ? "manual entry" : _profile.GainSource;
         AduScaleSourceText = string.IsNullOrEmpty(_profile.AduScaleSource) ? "manual entry" : _profile.AduScaleSource;
         FullWellSourceText = string.IsNullOrEmpty(_profile.FullWellSource) ? "manual entry" : _profile.FullWellSource;
+        UpdateEffectiveGainText();
         PlannerMarginText = _profile.PlannerMargin.ToString("0.0#");
         PlannerBestSeeingText = _profile.PlannerBestSeeingArcsec.ToString("0.0#");
         PlannerSafeFractionText = (_profile.PlannerSafeFraction * 100).ToString("0");
@@ -1400,7 +1405,17 @@ public partial class MainWindowViewModel : ViewModelBase
         _profile.AduScale = NumericParse.TryParse(AduScaleText, out var a) ? a : null;
         _profile.FullWellElectrons = NumericParse.TryParse(FullWellText, out var fw) ? fw : null;
         _profile.TargetElectrons = NumericParse.TryParse(TargetElectronsText, out var t) ? t : 100_000;
+        UpdateEffectiveGainText();
         SaveProfile();
+    }
+
+    private void UpdateEffectiveGainText()
+    {
+        if (_profile.EffectiveGainEPerStoredUnit is not double eff) { EffectiveGainText = "— (enter a gain)"; return; }
+        double scale = _profile.AduScale is > 0 ? _profile.AduScale.Value : 1.0;
+        EffectiveGainText = scale == 1.0
+            ? $"{eff:G4} e- per stored unit"
+            : $"{eff:G4} e- per stored unit ({_profile.GainEPerAdu!.Value:G6} / {scale:G6})";
     }
 
     partial void OnApertureRadiusValueChanged(decimal? value) { if (_suppressGeometrySync) return; ApplyGeometryFieldsFromValues(); }

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FitsPhotometry.Core.Meter;
 
 namespace FitsPhotometry.Core.Camera;
@@ -29,6 +30,17 @@ public sealed class CameraProfile
     /// <summary>"auto-detected", "manual entry", or "unverified (calibrated -- check a raw
     /// frame)".</summary>
     public string AduScaleSource { get; set; } = "";
+
+    /// <summary>
+    /// Electrons per STORED pixel unit = GainEPerAdu / AduScale (#31). EGAIN is electrons per real
+    /// ADC count; a 12-bit camera stores counts x16 (14-bit x4), so anything that multiplies stored
+    /// pixel values by a gain must use this, not the raw EGAIN (#29: the aperture-radius search did,
+    /// and picked apertures that were too small). For the ASI183MM at gain 0: 3.62 / 16 = 0.226.
+    /// Derived, never stored.
+    /// </summary>
+    [JsonIgnore]
+    public double? EffectiveGainEPerStoredUnit =>
+        GainEPerAdu is double g ? g / (AduScale is > 0 ? AduScale.Value : 1.0) : null;
 
     /// <summary>Optional. The effective per-pixel saturation ceiling in electrons at this gain
     /// setting. Enables a true saturation check in electrons that works on calibrated/float files.

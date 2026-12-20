@@ -25,23 +25,59 @@ public static class CameraProfileResolver
     /// guess) -- otherwise leave whatever the profile already holds (typically carried over
     /// from a raw frame shot with the same camera/gain).
     /// </summary>
-    public static void ResolveAduScale(CameraProfile profile, FitsHeader header, float[] pixels)
+    /// <param name="width">Frame width; with <paramref name="height"/>, enables the #30 sky-noise
+    /// estimate on calibrated frames. Leave 0 to skip it.</param>
+    /// <returns>A one-line note on a sky-noise estimate (for the Diagnostics log), else null.</returns>
+    public static string? ResolveAduScale(CameraProfile profile, FitsHeader header, float[] pixels,
+                                          int width = 0, int height = 0)
     {
         int detected = AduScaleDetector.Detect(pixels);
         int? bitpix = header.GetInt("BITPIX");
         bool isIntegerData = bitpix is not null && bitpix > 0;
 
-        if (detected > 1 || isIntegerData)
+        if (detected > 1)
         {
             profile.AduScale = detected;
             profile.AduScaleSource = "auto-detected";
+            return null;
         }
-        else if (profile.AduScale is null || profile.AduScale <= 0)
+
+        // Integer data with no shared power-of-two: a trustworthy "1" on a RAW frame. But a
+        // calibrated frame saved as integers has lost the pattern too, so check the header first.
+        bool calibrated = !isIntegerData || SkyNoiseGainEstimator.LooksCalibrated(header);
+        if (!calibrated)
         {
-            profile.AduScaleSource = "unverified (calibrated -- check a raw frame)";
+            profile.AduScale = detected;
+            profile.AduScaleSource = "auto-detected";
+            return null;
         }
-        // else: float/calibrated data, nothing detected, profile already has a value
-        // (persisted or user-typed) -- leave it alone.
+
+        // #30: calibrated frame -- estimate the scale from the sky noise. Reference gain is this
+        // file's EGAIN (per real ADC count), else the profile's gain.
+        double? egain = header.GetDouble("EGAIN");
+        double? refGain = egain is >= 0.1 and <= 10.0 ? egain : profile.GainEPerAdu;
+        string? note = null;
+        if (width > 0 && height > 0 && refGain is double rg && rg > 0)
+        {
+            double pedestal = header.GetDouble("PEDESTAL") ?? 0.0;
+            var est = SkyNoiseGainEstimator.EstimateAduScale(pixels, width, height, rg, pedestal);
+            if (est is not null)
+            {
+                note = est.Detail;
+                if (est.AduScale is int s)
+                {
+                    profile.AduScale = s;
+                    profile.AduScaleSource = "estimated from sky noise (calibrated frame)";
+                    return note;
+                }
+            }
+        }
+
+        if (profile.AduScale is null || profile.AduScale <= 0)
+            profile.AduScaleSource = "unverified (calibrated -- check a raw frame)";
+        // else: calibrated, no clear estimate, profile already has a value (persisted or
+        // user-typed) -- leave it alone.
+        return note;
     }
 
     /// <summary>Resolve Gain (e-/ADU) from the header's EGAIN keyword, if present. Always

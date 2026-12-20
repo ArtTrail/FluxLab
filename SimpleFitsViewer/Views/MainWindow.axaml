@@ -339,19 +339,23 @@
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
-                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="3">
+                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Gain (e-/ADU)" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Electrons per ADU. Auto-filled from the FITS header's EGAIN keyword; type it if the header has none."/>
                         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding GainText}"/>
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="ADU scale" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Bit-shift divisor for sensors that pack a lower-bit ADC into a wider file (12-bit in 16-bit = 16). Use 1 for native 16-bit sensors."/>
                         <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AduScaleText}"/>
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Full well (e-)" Foreground="#cccccc" VerticalAlignment="Center"
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Effective gain" Foreground="#cccccc" VerticalAlignment="Center"
+                                   ToolTip.Tip="Electrons per stored pixel value = Gain / ADU scale. This is the number FluxLab actually multiplies pixel values by. For an ASI183MM at gain 0: 3.62 / 16 = 0.226 -- the same number VariLab shows as its gain."/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding EffectiveGainText}" Foreground="White" FontWeight="Bold"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" Margin="2,0,0,0"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Full well (e-)" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Per-pixel saturation ceiling in electrons. Leave blank to auto-derive; a hand-typed value overrides the derivation."/>
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding FullWellText}"/>
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Target electrons" Foreground="#cccccc" VerticalAlignment="Center"
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding FullWellText}"/>
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Target electrons" Foreground="#cccccc" VerticalAlignment="Center"
                                    ToolTip.Tip="Desired total electrons summed over the aperture, for your precision goal. 100,000 gives ~3.4 mmag. Same for any camera."/>
-                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding TargetElectronsText}"/>
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding TargetElectronsText}"/>
                     </Grid>
 
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,2">
@@ -399,7 +403,7 @@
                                 <Button.Flyout>
                                     <Flyout>
                                         <TextBlock MaxWidth="360" TextWrapping="Wrap"
-                                                   Text="ADU scale is a bit-shift divisor. Some cameras have a 12- or 14-bit ADC but store each pixel in a 16-bit file by left-shifting the value (x16 for 12-bit, x4 for 14-bit); dividing by that scale recovers the true ADU before converting to electrons -- skip it and the electron count is inflated by that factor. FluxLab auto-detects it as the largest power-of-two that divides all the pixel values. Binning matters: 2x2 binning that AVERAGES four pixels (e.g. NINA's default) divides the shift by 4, so a 12-bit sensor that reads x16 unbinned shows x4 at 2x2 -- that is correct, not a bug. 'auto-detected' is usually right, but confirm it; use 1 for a native 16-bit sensor."/>
+                                                   Text="ADU scale is a bit-shift divisor. Some cameras have a 12- or 14-bit ADC but store each pixel in a 16-bit file by left-shifting the value (x16 for 12-bit, x4 for 14-bit); dividing by that scale recovers the true ADU before converting to electrons -- skip it and the electron count is inflated by that factor. FluxLab auto-detects it on raw frames as the largest power-of-two that divides all the pixel values; on calibrated frames, where that pattern is gone, it is estimated from the sky noise ('estimated from sky noise'). Binning matters: 2x2 binning that AVERAGES four pixels (e.g. NINA's default) divides the shift by 4, so a 12-bit sensor that reads x16 unbinned shows x4 at 2x2 -- that is correct, not a bug. 'auto-detected' is usually right, but confirm it; use 1 for a native 16-bit sensor."/>
                                     </Flyout>
                                 </Button.Flyout>
                             </Button>

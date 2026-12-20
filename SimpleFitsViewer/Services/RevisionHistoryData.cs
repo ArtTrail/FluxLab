@@ -31,6 +31,9 @@ public static class RevisionHistoryData
             "Changed: the Exposure Meter's Signal bar now shows the measured SNR of the aperture next to the multiple of target (for example \"0.85x target · SNR 245\"). This SNR includes sky, read and dark noise, so it is usually below the photon-only figure the electron target implies (100,000 e- = SNR 316); the gap shows what the background is costing you.",
             "Fixed: tile-compressed .fz files are now listed in File > Open, included by Open Directory, and accepted by drag-and-drop. FluxLab could already decode them, but those three paths only recognised .fits/.fit/.fts, so .fz files were hidden or silently skipped.",
             "Fixed: starting a new plate solve now clears the previous solve's status immediately, so a stale result or error no longer lingers next to a fresh attempt.",
+            "Fixed: automatic aperture sizing on 12- and 14-bit cameras. The radius search multiplied stored pixel values by the header EGAIN, which is per real ADC count; a 12-bit camera stores counts x16, so the search believed the star had 16x more electrons than it did and chose apertures that were too small (measured on ASI183MM frames: 9.5 px instead of 16.5 px). It now uses the effective gain (EGAIN / ADU scale). Electron counts, SNR and the meter were already right.",
+            "New: an Effective gain row under Gain and ADU scale shows electrons per stored pixel value (Gain / ADU scale) -- for an ASI183MM at gain 0, 3.62 / 16 = 0.226, the same number VariLab shows as its gain.",
+            "New: on calibrated frames, where the x16 / x4 pixel pattern is gone, ADU scale is now estimated from the sky noise instead of being left unverified (shown as 'estimated from sky noise'). A calibrated frame saved as integers is no longer mistaken for a raw frame with scale 1.",
         }),
 
         new RevisionEntry("2.2.2", "2026-09-14", new[]

@@ -37,8 +37,11 @@ public static class StarCentroid
     /// should keep its existing radius/annulus and just recenter to the raw seed point in that
     /// case, matching the Python app's behavior.
     /// </summary>
-    /// <param name="gainEPerAdu">Optional e-/ADU. Lets the radius search weight shot noise against
-    /// sky noise correctly; without it the search falls back to a sky-limited approximation.</param>
+    /// <param name="gainEPerAdu">Optional electrons per STORED pixel unit -- pass
+    /// <c>CameraProfile.EffectiveGainEPerStoredUnit</c> (EGAIN / ADU scale), NOT the raw header EGAIN.
+    /// On a 12-bit camera stored x16 the raw EGAIN overstates the electrons 16x and the search picks
+    /// too small an aperture (#29). Lets the radius search weight shot noise against sky noise
+    /// correctly; without it the search falls back to a sky-limited approximation.</param>
     /// <param name="peakSearchRadius">
     /// How far from the seed, in pixels, to look for the star's peak. Defaults to the tight value
     /// tuned for a mouse click, where the user is pointing directly at the star and a wide window
