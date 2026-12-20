@@ -555,6 +555,29 @@
                                    VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <TextBox Grid.Column="1" Text="{Binding PlannerSafeFractionText}"/>
                     </Grid>
+
+                    <!-- #34: airmass change over the run. -->
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+                        <TextBlock Text="Airmass over the run" Classes="label" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Classes="help" Content="?" ToolTip.Tip="About the airmass change">
+                            <Button.Flyout>
+                                <Flyout>
+                                    <TextBlock MaxWidth="360" TextWrapping="Wrap"
+                                               Text="A rising target gets brighter in the peak pixel as it climbs: the seeing tightens (FWHM grows as airmass^0.6, so the peak goes as airmass^-1.2) and there is less extinction (10^(0.4 k Δairmass)). Tell FluxLab when imaging ends -- a clock time like 05:30 in the frame's local time, or a duration like 4h or 90m -- and it finds the target's lowest airmass during the run from the header's DATE-OBS, SITELAT/SITELONG and the target position, and adds that rise to the margin. k is the extinction in magnitudes per airmass; leave it blank for a typical value for the frame's FILTER, or type your own. It also says how much signal is left at the run's highest airmass if the target is setting."/>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                    <Grid ColumnDefinitions="Auto,90,*" RowDefinitions="Auto,Auto" RowSpacing="3" Margin="0,4,0,0">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Imaging until" Classes="label" FontSize="12.5"
+                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding PlannerRunUntilText}" Watermark="05:30 or 4h"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Extinction k (mag/airmass)" Classes="label" FontSize="12.5"
+                                   VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding PlannerExtinctionText}" Watermark="default"/>
+                    </Grid>
+                    <TextBlock Text="{Binding PlannerAirmassHint}" Foreground="{StaticResource BrushHint}" FontSize="12.5"
+                               FontStyle="Italic" TextWrapping="Wrap" Margin="0,2,0,0"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>

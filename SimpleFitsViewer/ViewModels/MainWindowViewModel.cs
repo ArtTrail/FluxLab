@@ -899,6 +899,13 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _plannerMarginText = "1.5";
     [ObservableProperty] private string _plannerBestSeeingText = "2.0";
     [ObservableProperty] private string _plannerSafeFractionText = "70";
+    /// <summary>#34: end of the imaging run -- a clock time in the frame's local time ("05:30") or a
+    /// duration ("4h", "90m"). Kept for the session (it carries across frames), not saved.</summary>
+    [ObservableProperty] private string _plannerRunUntilText = "";
+    /// <summary>#34: extinction coefficient k (mag/airmass); blank = the default for the frame's FILTER.</summary>
+    [ObservableProperty] private string _plannerExtinctionText = "";
+    /// <summary>#34: one-line read-back under the two airmass fields (what was understood).</summary>
+    [ObservableProperty] private string _plannerAirmassHint = "";
 
     /// <summary>Opens a single file fresh -- resets the aperture and sequence state, then
     /// auto-stretches. Use LoadDirectory to open a folder as a steppable sequence instead.</summary>
@@ -1571,6 +1578,65 @@ public partial class MainWindowViewModel : ViewModelBase
     partial void OnPlannerMarginTextChanged(string value) { if (_suppressProfileSync) return; ApplyPlannerFieldsFromText(); Recompute(); }
     partial void OnPlannerBestSeeingTextChanged(string value) { if (_suppressProfileSync) return; ApplyPlannerFieldsFromText(); Recompute(); }
     partial void OnPlannerSafeFractionTextChanged(string value) { if (_suppressProfileSync) return; ApplyPlannerFieldsFromText(); Recompute(); }
+    partial void OnPlannerRunUntilTextChanged(string value) => Recompute();
+    partial void OnPlannerExtinctionTextChanged(string value) => Recompute();
+
+    /// <summary>#34: the target's airmass over the planned run, from the header's time and site and
+    /// the target position (aperture centre via the WCS, else the header's RA/DEC). Null with a
+    /// reason when something is missing.</summary>
+    private (AirmassRun? Run, string? Note, TimeSpan? LocalOffset) BuildAirmassRun()
+    {
+        var (kDefault, band) = AirmassModel.DefaultExtinction(_header.Get("FILTER"));
+        bool kTyped = NumericParse.TryParse(PlannerExtinctionText, out var kUser) && kUser >= 0 && kUser < 2;
+        double k = kTyped ? kUser : kDefault;
+        string kSource = kTyped ? "your value" : $"default for {band}";
+
+        if (string.IsNullOrWhiteSpace(PlannerRunUntilText))
+        {
+            PlannerAirmassHint = $"Enter when imaging ends to include the airmass change. k default {kDefault:0.00} ({band}).";
+            return (null, "no end time entered", null);
+        }
+        if (AirmassModel.FrameMidUtc(_header) is not DateTime frameUtc)
+        {
+            PlannerAirmassHint = "The header has no DATE-OBS, so the run can't be placed in time.";
+            return (null, "no DATE-OBS", null);
+        }
+        TimeSpan? hdrOffset = AirmassModel.HeaderLocalOffset(_header);
+        TimeSpan offset = hdrOffset ?? TimeZoneInfo.Local.GetUtcOffset(frameUtc);
+        if (AirmassModel.ParseRunEnd(PlannerRunUntilText, frameUtc, offset) is not DateTime endUtc)
+        {
+            PlannerAirmassHint = "Couldn't read that -- use a clock time like 05:30 or a duration like 4h or 90m.";
+            return (null, "end time not understood", offset);
+        }
+        if (_header.GetDouble("SITELAT") is not double lat || _header.GetDouble("SITELONG") is not double lon)
+        {
+            PlannerAirmassHint = "The header has no SITELAT/SITELONG, so the target's altitude can't be worked out.";
+            return (null, "no site position in the header", offset);
+        }
+        double ra, dec;
+        if (_wcs is not null && _apertureCenter is not null)
+            (ra, dec) = _wcs.PixelToWorld(_apertureCenter.Value.X, _apertureCenter.Value.Y);
+        else if (_header.GetDouble("RA") is double hra && _header.GetDouble("DEC") is double hdec)
+            (ra, dec) = (hra, hdec);
+        else
+        {
+            PlannerAirmassHint = "No target position: plate-solve the frame, or it needs RA/DEC in the header.";
+            return (null, "no target position", offset);
+        }
+        var run = AirmassModel.Run(ra, dec, lat, lon, frameUtc, endUtc, k, kSource);
+        string zone = hdrOffset is not null ? "frame's local time" : "this PC's time zone";
+        string endLocal = (endUtc + offset).ToString("HH:mm");
+        if (run is null)
+        {
+            PlannerAirmassHint = "The target is below the horizon at this frame's time.";
+            return (null, "target below the horizon", offset);
+        }
+        PlannerAirmassHint = $"Run {(endUtc - frameUtc).TotalHours:0.0} h, ends {endLocal} ({zone}); "
+                           + $"k = {k:0.00} ({kSource}).";
+        if (_header.GetDouble("AIRMASS") is double hx && Math.Abs(hx - run.X0) > 0.05)
+            DiagnosticsLog.Log($"[Planner] Computed airmass {run.X0:0.000} differs from the header's AIRMASS {hx:0.000}.");
+        return (run, null, offset);
+    }
 
     private void ApplyPlannerFieldsFromText()
     {
@@ -1711,11 +1777,13 @@ public partial class MainWindowViewModel : ViewModelBase
             ? pe * (result.Aperture.SkyMedian / result.Aperture.Peak)
             : (double?)null;
 
+        var (run, airmassNote, localOffset) = BuildAirmassRun();
         var p = ExposurePlanner.Compute(
             result.PeakElectrons, skyE, result.Electrons, _profile.FullWellElectrons,
             ExposureMeter.GetExptime(_header),
             _profile.PlannerMode, _profile.PlannerMargin, _profile.PlannerBestSeeingArcsec,
-            _wcs?.PixelScaleArcsec, _profile.PlannerSafeFraction);
+            _wcs?.PixelScaleArcsec, _profile.PlannerSafeFraction,
+            run, airmassNote, localOffset, _profile.TargetElectrons);
 
         PlannerHeadlineText = p.Available ? p.Headline : "Exposure planner";
         PlannerDetailText = p.Detail;

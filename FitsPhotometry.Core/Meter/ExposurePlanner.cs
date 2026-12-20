@@ -43,6 +43,12 @@ public sealed record PlannerResult(
 /// derive FWHM0 from the measured peak and total flux (Gaussian: peak = flux * 0.8825 / FWHM^2) and
 /// FWHM_best from the site's best seeing via the plate scale. Only the star signal is scaled by the
 /// margin; the sky pedestal is not (it does not concentrate), though both scale with exposure.
+///
+/// #34: given how long the target will be imaged (<see cref="AirmassRun"/>), the margin also covers
+/// the target climbing to its lowest airmass X_min during the run: seeing tightens as X^0.6 (peak
+/// ×(X0/X_min)^1.2) and extinction drops (flux ×10^(0.4·k·ΔX)). In Margin mode the user's margin
+/// is then the night-to-night seeing allowance on top of that; in BestSeeing mode the best seeing
+/// is read as a zenith value and scaled to X_min^0.6, with the extinction factor applied on top.
 /// </summary>
 public static class ExposurePlanner
 {
@@ -65,7 +71,9 @@ public static class ExposurePlanner
         double? peakElectrons, double? skyElectrons, double? totalFluxElectrons,
         double? fullWellElectrons, double? currentExptimeSeconds,
         PlannerMode mode, double margin, double bestSeeingArcsec, double? pixelScaleArcsec,
-        double safeFraction)
+        double safeFraction,
+        AirmassRun? run = null, string? airmassNote = null, TimeSpan? localOffset = null,
+        double? targetElectrons = null)
     {
         static PlannerResult NA(string why) =>
             new(false, null, null, 1.0, PlannerRisk.Unknown, "Exposure planner unavailable", why);
@@ -96,19 +104,27 @@ public static class ExposurePlanner
             if (totalFluxElectrons is not double flux || flux <= 0)
                 return NA("Best-seeing mode needs the aperture flux to estimate the current FWHM.");
             double fwhm0 = Math.Sqrt(GaussPeakConst * flux / signal);   // effective Gaussian FWHM, px
-            double fwhmBest = bestSeeingArcsec / scale;                 // best-case FWHM, px
+            // #34: best seeing is a zenith value; at the run's lowest airmass it is X_min^0.6 wider.
+            double bestAtXMin = run is null ? bestSeeingArcsec : bestSeeingArcsec * Math.Pow(run.XMin, AirmassModel.SeeingExponent);
+            double fwhmBest = bestAtXMin / scale;                       // best-case FWHM, px
             double rawMargin = fwhmBest > 0 ? (fwhm0 / fwhmBest) * (fwhm0 / fwhmBest) : 1.0;
             seeingAlreadyBest = rawMargin <= 1.0;
-            appliedMargin = Math.Max(1.0, rawMargin);
+            appliedMargin = Math.Max(1.0, rawMargin) * (run?.ExtinctionFactor ?? 1.0);
             double fwhm0Arcsec = fwhm0 * scale;
+            string bestText = run is null ? $"{bestSeeingArcsec:0.0}\"" : $"{bestSeeingArcsec:0.0}\" at zenith = {bestAtXMin:0.0}\" at airmass {run.XMin:0.00}";
             basis = seeingAlreadyBest
-                ? $"this frame's seeing ≈{fwhm0Arcsec:0.0}\" ({fwhm0:0.0} px) is already tighter than your {bestSeeingArcsec:0.0}\" best-seeing setting"
-                : $"best seeing {bestSeeingArcsec:0.0}\" (≈{fwhmBest:0.0} px) vs current ≈{fwhm0:0.0} px";
+                ? $"this frame's seeing ≈{fwhm0Arcsec:0.0}\" ({fwhm0:0.0} px) is already tighter than your best seeing ({bestText})"
+                : $"best seeing {bestText} (≈{fwhmBest:0.0} px) vs current ≈{fwhm0:0.0} px";
+            if (run is not null && run.ExtinctionFactor > 1.0005)
+                basis += $", then extinction ×{run.ExtinctionFactor:0.00}";
         }
         else
         {
-            appliedMargin = Math.Max(1.0, margin);
-            basis = $"margin ×{appliedMargin:0.0#}";
+            double userMargin = Math.Max(1.0, margin);
+            appliedMargin = userMargin * (run is null ? 1.0 : run.SeeingFactor * run.ExtinctionFactor);
+            basis = run is null
+                ? $"margin ×{userMargin:0.0#}"
+                : $"airmass ×{run.SeeingFactor * run.ExtinctionFactor:0.00} then margin ×{userMargin:0.0#} = ×{appliedMargin:0.00}";
         }
 
         // Peak at best-case seeing, at the CURRENT exposure. Only the signal is scaled by the margin.
@@ -136,12 +152,43 @@ public static class ExposurePlanner
         };
         // When the seeing clamp is active the peak can't climb, so "at best seeing the peak WOULD reach"
         // overstates it -- it's already there. Say that plainly (and why the best-seeing knob is inert).
-        string detail = seeingAlreadyBest
+        bool extinctionRise = run is not null && run.ExtinctionFactor > 1.0005;
+        string detail = seeingAlreadyBest && !extinctionRise
             ? $"The peak is already at ~{pctAtBest:0}% of full well and can't concentrate further -- "
                 + $"{basis}, so changing the best-seeing value won't move this. Set-and-forget risk: {riskWord}."
             : $"At best seeing the peak would reach ~{pctAtBest:0}% of full well ({basis}). "
                 + $"Set-and-forget risk: {riskWord}.";
+        detail += " " + AirmassSentence(run, airmassNote, localOffset);
+
+        // The other end of the run: a setting target gives less signal at its highest airmass.
+        if (run is not null && run.XMax > run.X0 + 0.0005 && totalFluxElectrons is double f0 && f0 > 0)
+        {
+            double tUse = Math.Min(recommended, t0);
+            double fEnd = f0 * (tUse / t0) * run.SignalAtXMaxFactor;
+            detail += $" At the run's highest airmass ({run.XMax:0.00} at {Fmt(run.XMaxUtc, localOffset)}) the star "
+                    + $"gives ~{fEnd:N0} e- per {tUse:0.#}s frame (×{run.SignalAtXMaxFactor:0.00} from extinction)";
+            // Only news when the run itself takes the star under the target (it was at or above it
+            // in the measured frame); a star already short of target is the Exposure Meter's job.
+            detail += targetElectrons is double te && te > 0 && fEnd < te && f0 * (tUse / t0) >= te
+                ? $" -- it drops below your {te:N0} e- target as it sets."
+                : ".";
+        }
 
         return new PlannerResult(true, recommended, pctAtBest, appliedMargin, risk, headline, detail);
+    }
+
+    private static string Fmt(DateTime utc, TimeSpan? localOffset) =>
+        localOffset is TimeSpan off ? (utc + off).ToString("HH:mm") + " local" : utc.ToString("HH:mm") + " UT";
+
+    private static string AirmassSentence(AirmassRun? run, string? note, TimeSpan? localOffset)
+    {
+        if (run is null)
+            return $"Airmass change is not included{(string.IsNullOrEmpty(note) ? "" : $" ({note})")}.";
+        if (run.XMin >= run.X0 - 0.0005)
+            return $"Airmass {run.X0:0.00} now and only higher until {Fmt(run.EndUtc, localOffset)}, so the "
+                 + $"climb adds nothing (k = {run.K:0.00}, {run.KSource}).";
+        return $"Airmass {run.X0:0.00} -> {run.XMin:0.00} at {Fmt(run.XMinUtc, localOffset)} "
+             + $"(run ends {Fmt(run.EndUtc, localOffset)}): seeing ×{run.SeeingFactor:0.00}, "
+             + $"extinction ×{run.ExtinctionFactor:0.00} (k = {run.K:0.00}, {run.KSource}).";
     }
 }
