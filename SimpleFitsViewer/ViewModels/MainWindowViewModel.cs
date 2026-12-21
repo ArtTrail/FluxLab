@@ -51,6 +51,9 @@ public partial class MainWindowViewModel : ViewModelBase
     // #32: name of the LOCKED named profile (absent = not locked). Survives restarts.
     private static readonly string LockedProfilePath =
         System.IO.Path.Combine(AppDataDir, "locked_profile.txt");
+    // #36: which tab of the photometry pane was open (0 Measure, 1 Camera, 2 Exposure).
+    private static readonly string RightTabPath =
+        System.IO.Path.Combine(AppDataDir, "right_tab.txt");
 
     private static readonly string LegacyProfilePath =
         System.IO.Path.Combine(AppContext.BaseDirectory, "camera_profile.json");
@@ -476,6 +479,47 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _exposureText = "—";
     [ObservableProperty] private string _aduScaleSourceText = "—";
     [ObservableProperty] private string _gainSourceText = "—";
+
+    // ---- #36: photometry pane tabs ----
+
+    [ObservableProperty] private int _rightTabIndex = ReadRightTab();
+    partial void OnRightTabIndexChanged(int value)
+    {
+        try { System.IO.Directory.CreateDirectory(AppDataDir); System.IO.File.WriteAllText(RightTabPath, value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        catch (Exception ex) { DiagnosticsLog.Log($"[Tabs] couldn't save the selected tab: {ex.Message}"); }
+    }
+    private static int ReadRightTab()
+    {
+        try
+        {
+            return System.IO.File.Exists(RightTabPath)
+                && int.TryParse(System.IO.File.ReadAllText(RightTabPath).Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int i)
+                && i is >= 0 and <= 2 ? i : 0;
+        }
+        catch { return 0; }   // an unreadable preference just means the default tab
+    }
+
+    /// <summary>#36: something on the Camera tab needs a look; shown as a mark on its header so a
+    /// hidden tab can't hide it.</summary>
+    [ObservableProperty] private bool _cameraNeedsAttention;
+    [ObservableProperty] private string _cameraAttentionText = "";
+    partial void OnGainSourceTextChanged(string value) => UpdateCameraAttention();
+    partial void OnProfileLockStatusTextChanged(string value) => UpdateCameraAttention();
+    private void UpdateCameraAttention()
+    {
+        string why =
+            string.IsNullOrWhiteSpace(GainText) ? "No gain is set, so electrons can't be computed. Enter Gain below or load a profile."
+          : GainSourceText.StartsWith("carried over", StringComparison.Ordinal) ? "This file has no EGAIN: the gain is carried over from the previous file. Check it matches the camera and gain setting."
+          : ProfileLockStatusText.StartsWith("Locked: this file's EGAIN", StringComparison.Ordinal) ? ProfileLockStatusText
+          : ProfileLockStatusText.StartsWith("Choose", StringComparison.Ordinal) ? ProfileLockStatusText
+          : "";
+        CameraAttentionText = why;
+        CameraNeedsAttention = why.Length > 0;
+        // The tab header doesn't re-measure when a child appears, so the badge keeps its space and
+        // fades instead of being shown and hidden (a shown-late badge rendered half clipped).
+        CameraBadgeOpacity = CameraNeedsAttention ? 1.0 : 0.0;
+    }
+    [ObservableProperty] private double _cameraBadgeOpacity;
     /// <summary>#31: electrons per stored pixel unit (Gain / ADU scale), shown beside Gain and ADU
     /// scale so it matches the single gain number VariLab shows.</summary>
     [ObservableProperty] private string _effectiveGainText = "—";
@@ -1506,7 +1550,7 @@ public partial class MainWindowViewModel : ViewModelBase
     partial void OnBlackLevelChanged(double value) { if (!_suppressStretchRender) RenderImage(); }
     partial void OnWhiteLevelChanged(double value) { if (!_suppressStretchRender) RenderImage(); }
 
-    partial void OnGainTextChanged(string value) { if (_suppressProfileSync) return; ApplyProfileFieldsFromText(); Recompute(); }
+    partial void OnGainTextChanged(string value) { UpdateCameraAttention(); if (_suppressProfileSync) return; ApplyProfileFieldsFromText(); Recompute(); }
     partial void OnAduScaleTextChanged(string value) { if (_suppressProfileSync) return; ApplyProfileFieldsFromText(); Recompute(); }
     partial void OnReadNoiseTextChanged(string value)
     {

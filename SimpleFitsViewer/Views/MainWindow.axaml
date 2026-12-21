@@ -217,12 +217,10 @@
             </Grid>
         </Grid>
 
-        <!-- Aperture Photometry panel -->
+        <!-- Aperture Photometry panel (#36: Measure / Camera / Exposure tabs under a pinned strip) -->
         <Border Grid.Column="1" Background="{StaticResource BrushBg2}" Padding="10,8,6,8">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <!-- Right margin keeps the controls off the scrollbar (the gap is between the
-                     buttons and the scrollbar, not between the pane and the window edge). -->
-                <StackPanel Spacing="3" Margin="0,0,14,0">
+            <Grid RowDefinitions="Auto,Auto,*">
+                <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,14,0">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6" Margin="0,0,0,2">
                         <TextBlock Text="Aperture Photometry" FontWeight="SemiBold" FontSize="15"
                                    VerticalAlignment="Center"/>
@@ -237,7 +235,27 @@
                     </StackPanel>
                     <TextBlock Text="{Binding InstructionText}" Foreground="{StaticResource BrushHint}" FontStyle="Italic"
                                TextWrapping="Wrap" Margin="0,0,0,4"/>
+                </StackPanel>
 
+                <!-- Pinned: the numbers watched on every frame, whichever tab is open. -->
+                <Border Grid.Row="1" Background="{StaticResource BrushBg}" CornerRadius="3" Padding="8,5" Margin="0,0,14,6">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding MeterStateText}" Foreground="{Binding MeterColor}"
+                                   FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="10">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Total electrons" Classes="label"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding TotalElectronsText}" Classes="value" TextWrapping="Wrap"/>
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Precision" Classes="label"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PrecisionText}" Classes="value" TextWrapping="Wrap"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <TabControl Grid.Row="2" SelectedIndex="{Binding RightTabIndex}" Padding="0">
+                <TabItem Header="Measure" ToolTip.Tip="Plate Solve, Find Target, Geometry and Results for this frame">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <!-- Right margin keeps the controls off the scrollbar. -->
+                        <StackPanel Spacing="3" Margin="0,6,14,8">
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,2">
                         <Button Content="Plate Solve" Command="{Binding SolveCommand}"
                                 IsEnabled="{Binding !IsSolving}"/>
@@ -305,6 +323,60 @@
                                        Minimum="0.5" Maximum="500" Increment="1" FormatString="F1"/>
                     </Grid>
 
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,2">
+                        <TextBlock Text="Results" Classes="section" VerticalAlignment="Center"/>
+                        <Button Classes="help" Content="?" ToolTip.Tip="About the Results">
+                            <Button.Flyout>
+                                <Flyout>
+                                    <TextBlock MaxWidth="360" TextWrapping="Wrap"
+                                               Text="The measurement of the star under the aperture. Total electrons and Precision are also shown in the strip above the tabs. Where Gain, ADU scale and Full well came from is on the Camera tab, under Settings in use."/>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="2">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Center (X, Y)" Classes="label"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CenterText}" Classes="value"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Center (RA, Dec)" Classes="label"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ApertureRaDecText}" Classes="value" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="WCS" Classes="label"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding WcsStatusText}" Classes="value" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Aperture pixels" Classes="label" ToolTip.Tip="Effective aperture area using fractional-pixel overlap, so it can be non-integer."/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ApertureCountText}" Classes="value"/>
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Sky median/px" Classes="label"/>
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SkyMedianText}" Classes="value"/>
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Sky sigma" Classes="label"/>
+                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SkySigmaText}" Classes="value"/>
+                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Peak (ADU)" Classes="label"/>
+                        <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding PeakText}" Classes="value"/>
+                        <TextBlock Grid.Row="7" Grid.Column="0" Text="Total electrons" Classes="label" ToolTip.Tip="Total electrons summed over the whole aperture (not per-pixel, and not capped by Full well)."/>
+                        <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding TotalElectronsText}" Classes="value"/>
+                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Precision" Classes="label" ToolTip.Tip="Expected photometric precision from the aperture SNR (which includes read noise via the measured background). mmag = 1.0857/SNR; ppt = parts per thousand of flux."/>
+                        <TextBlock Grid.Row="8" Grid.Column="1" Text="{Binding PrecisionText}" Classes="value" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="9" Grid.Column="0" Text="Exposure" Classes="label" ToolTip.Tip="The frame's exposure time from the FITS header (EXPTIME, or EXPOSURE). This is what the exposure meter's suggested time is relative to."/>
+                        <TextBlock Grid.Row="9" Grid.Column="1" Text="{Binding ExposureText}" Classes="value"/>
+                    </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem ToolTip.Tip="Camera Profiles, Gain &amp; Scaling, and where each setting came from">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="Camera" VerticalAlignment="Center"
+                                       Foreground="{Binding $parent[TabItem].Foreground}"/>
+                            <Border Background="{StaticResource BrushWarn}" CornerRadius="8" Width="16" Height="16"
+                                    VerticalAlignment="Center" Opacity="{Binding CameraBadgeOpacity}"
+                                    ToolTip.Tip="{Binding CameraAttentionText}">
+                                <TextBlock Text="!" Foreground="{StaticResource BrushBg}" FontSize="12" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <!-- Right margin keeps the controls off the scrollbar. -->
+                        <StackPanel Spacing="3" Margin="0,6,14,8">
+                    <TextBlock Text="{Binding CameraAttentionText}" Foreground="{StaticResource BrushWarn}" TextWrapping="Wrap"
+                               IsVisible="{Binding CameraNeedsAttention}" Margin="0,0,0,4"/>
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,2">
                         <TextBlock Text="Camera Profiles" Classes="section" VerticalAlignment="Center"/>
                         <Button Classes="help" Content="?" ToolTip.Tip="About Camera Profiles">
@@ -374,9 +446,9 @@
                         <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding TargetElectronsText}"/>
                     </Grid>
 
-                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,2">
-                        <TextBlock Text="Results" Classes="section" VerticalAlignment="Center"/>
-                        <Button Classes="help" Content="?" ToolTip.Tip="About the Results, especially the source rows">
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,10,0,2">
+                        <TextBlock Text="Settings in use" Classes="section" VerticalAlignment="Center"/>
+                        <Button Classes="help" Content="?" ToolTip.Tip="About the settings in use">
                             <Button.Flyout>
                                 <Flyout>
                                     <TextBlock MaxWidth="360" TextWrapping="Wrap"
@@ -385,35 +457,20 @@
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
-                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="2">
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Center (X, Y)" Classes="label"/>
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CenterText}" Classes="value"/>
-                        <TextBlock Grid.Row="10" Grid.Column="0" Text="Center (RA, Dec)" Classes="label"/>
-                        <TextBlock Grid.Row="10" Grid.Column="1" Text="{Binding ApertureRaDecText}" Classes="value" TextWrapping="Wrap"/>
-                        <TextBlock Grid.Row="11" Grid.Column="0" Text="WCS" Classes="label"/>
-                        <TextBlock Grid.Row="11" Grid.Column="1" Text="{Binding WcsStatusText}" Classes="value" TextWrapping="Wrap"/>
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Aperture pixels" Classes="label"
-                                   ToolTip.Tip="Effective aperture area using fractional-pixel overlap, so it can be non-integer."/>
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ApertureCountText}" Classes="value"/>
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Sky median/px" Classes="label"/>
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SkyMedianText}" Classes="value"/>
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Sky sigma" Classes="label"/>
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SkySigmaText}" Classes="value"/>
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Peak (ADU)" Classes="label"/>
-                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding PeakText}" Classes="value"/>
-                        <StackPanel Grid.Row="5" Grid.Column="0" Orientation="Horizontal" Spacing="4">
+                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="2">
+                        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="4">
                             <TextBlock Text="Gain source" Classes="label" VerticalAlignment="Center"/>
                             <Button Classes="help" Content="?" ToolTip.Tip="About Gain source">
                                 <Button.Flyout>
                                     <Flyout>
-                                        <TextBlock MaxWidth="340" TextWrapping="Wrap"
+                                        <TextBlock MaxWidth="360" TextWrapping="Wrap"
                                                    Text="Gain (e-/ADU) converts ADU into electrons. It auto-fills from the header's EGAIN keyword when present ('FITS header (EGAIN)'). 'carried over' means this file had no EGAIN, so the previous file's value is being reused -- confirm it matches the camera and gain setting that took this frame. You can type a value in Gain &amp; Scaling to override. Gain is a property of the sensor and gain setting, not the exposure."/>
                                     </Flyout>
                                 </Button.Flyout>
                             </Button>
                         </StackPanel>
-                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding GainSourceText}" Classes="value" TextWrapping="Wrap"/>
-                        <StackPanel Grid.Row="9" Grid.Column="0" Orientation="Horizontal" Spacing="4">
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding GainSourceText}" Classes="value" TextWrapping="Wrap"/>
+                        <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Spacing="4">
                             <TextBlock Text="ADU scale source" Classes="label" VerticalAlignment="Center"/>
                             <Button Classes="help" Content="?" ToolTip.Tip="About ADU scale source">
                                 <Button.Flyout>
@@ -424,8 +481,8 @@
                                 </Button.Flyout>
                             </Button>
                         </StackPanel>
-                        <TextBlock Grid.Row="9" Grid.Column="1" Text="{Binding AduScaleSourceText}" Classes="value" TextWrapping="Wrap"/>
-                        <StackPanel Grid.Row="6" Grid.Column="0" Orientation="Horizontal" Spacing="4">
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding AduScaleSourceText}" Classes="value" TextWrapping="Wrap"/>
+                        <StackPanel Grid.Row="2" Grid.Column="0" Orientation="Horizontal" Spacing="4">
                             <TextBlock Text="Full well source" Classes="label" VerticalAlignment="Center"/>
                             <Button Classes="help" Content="?" ToolTip.Tip="About Full well source">
                                 <Button.Flyout>
@@ -436,21 +493,18 @@
                                 </Button.Flyout>
                             </Button>
                         </StackPanel>
-                        <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding FullWellSourceText}" Classes="value" TextWrapping="Wrap"/>
-                        <TextBlock Grid.Row="7" Grid.Column="0" Text="Colour filter" Classes="label"/>
-                        <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding ColorFilterText}" Classes="value" TextWrapping="Wrap"/>
-                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Total electrons" Classes="label"
-                                   ToolTip.Tip="Total electrons summed over the whole aperture (not per-pixel, and not capped by Full well)."/>
-                        <TextBlock Grid.Row="8" Grid.Column="1" Text="{Binding TotalElectronsText}" Classes="value"/>
-                        <TextBlock Grid.Row="12" Grid.Column="0" Text="Precision" Classes="label"
-                                   ToolTip.Tip="Expected photometric precision from the aperture SNR (which includes read noise via the measured background). mmag = 1.0857/SNR; ppt = parts per thousand of flux."/>
-                        <TextBlock Grid.Row="12" Grid.Column="1" Text="{Binding PrecisionText}" Classes="value" TextWrapping="Wrap"/>
-                        <TextBlock Grid.Row="13" Grid.Column="0" Text="Exposure" Classes="label"
-                                   ToolTip.Tip="The frame's exposure time from the FITS header (EXPTIME, or EXPOSURE). This is what the exposure meter's suggested time is relative to."/>
-                        <TextBlock Grid.Row="13" Grid.Column="1" Text="{Binding ExposureText}" Classes="value"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding FullWellSourceText}" Classes="value" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Colour filter" Classes="label"/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ColorFilterText}" Classes="value" TextWrapping="Wrap"/>
                     </Grid>
-
-                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,2">
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header="Exposure" ToolTip.Tip="Exposure Meter and Exposure Planner">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <!-- Right margin keeps the controls off the scrollbar. -->
+                        <StackPanel Spacing="3" Margin="0,6,14,8">
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,2">
                         <TextBlock Text="Exposure Meter" Classes="section" VerticalAlignment="Center"/>
                         <Button Classes="help" Content="?" ToolTip.Tip="About the Exposure Meter">
                             <Button.Flyout>
@@ -461,8 +515,6 @@
                             </Button.Flyout>
                         </Button>
                     </StackPanel>
-                    <TextBlock Text="{Binding MeterStateText}" Foreground="{Binding MeterColor}"
-                               FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
 
                     <!-- Saturation bar: peak vs full well; static tick at the 85% warn line. -->
                     <Grid ColumnDefinitions="104,*,Auto" Margin="0,4,0,0">
@@ -583,8 +635,11 @@
                     </Grid>
                     <TextBlock Text="{Binding PlannerAirmassHint}" Foreground="{StaticResource BrushHint}" FontSize="12.5"
                                FontStyle="Italic" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                </StackPanel>
-            </ScrollViewer>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+                </TabControl>
+            </Grid>
         </Border>
     </Grid>
     </Grid>
