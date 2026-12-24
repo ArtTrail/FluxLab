@@ -25,8 +25,10 @@
             <MenuItem Header="_Help">
                 <MenuItem Header="User Guide" Click="OnUserGuideClicked"/>
                 <MenuItem Header="Revision History" Click="OnRevisionHistoryClicked"/>
-                <MenuItem Header="Submit Feedback" Click="OnSubmitFeedbackClicked"/>
                 <MenuItem Header="Check for Updates" Click="OnCheckForUpdatesClicked"/>
+                <Separator/>
+                <MenuItem Header="Support" Click="OnSupportClicked"/>
+                <MenuItem Header="Submit Feedback" Click="OnSubmitFeedbackClicked"/>
                 <Separator/>
                 <MenuItem Header="About FluxLab" Click="OnAboutClicked"/>
             </MenuItem>

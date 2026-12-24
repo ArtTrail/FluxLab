@@ -21,6 +21,7 @@ public static class RevisionHistoryData
     {
         new RevisionEntry("3.0.0", "2026-12-19", new[]
         {
+            "New: Help → Support shows the support email address with a Copy button, and points to Submit Feedback for bugs and feature ideas.",
             "Change: The Aperture Photometry pane is split into three tabs under a strip that is always visible (issue #36). The strip shows the Exposure Meter's verdict, Total electrons and Precision. Measure: Plate Solve, Find Target, Geometry and Results. Camera: Camera Profiles, Gain & Scaling, and Settings in use (the Gain, ADU scale and Full well source rows and Colour filter, moved from Results). Exposure: the Exposure Meter and Exposure Planner. The open tab is remembered, and an amber ! on the Camera tab flags a missing or carried-over gain, or a locked profile overriding the file's EGAIN.",
             "New: Find Target can search more catalogues (issue #35). Type a TOI (including unconfirmed ones), a TIC number, a Gaia DR3 source ID or an RA/Dec position, and it goes straight to the right place: TOIs and TIC numbers to the TESS Input Catalog (ExoFOP-TESS and MAST, J2000 positions), Gaia IDs to the Gaia archive, and positions are used as typed. A new 'Search in' selector (Auto by default) can force one catalogue: VSX, NASA Exoplanet Archive, ExoFOP-TESS, SIMBAD or Gaia DR3.",
             "Fix: If one Find Target catalogue timed out, the lookup stopped with 'Lookup failed' instead of trying the next catalogue. A timeout is now logged and the next catalogue is tried.",

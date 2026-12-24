@@ -415,6 +415,25 @@ public partial class MainWindow : Window
         ShowInfoWindow("About FluxLab", new AboutView(), 520, 640, resizable: false);
     }
 
+    private void OnSupportClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        DiagnosticsLog.Log("[UI] Opened Support.");
+        var view = new SupportView();
+        var win = new Window
+        {
+            Title = "Support",
+            Width = 500,
+            MinWidth = 360,
+            SizeToContent = SizeToContent.Height,
+            CanResize = true,
+            Icon = Icon,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = view,
+        };
+        view.OpenFeedback = () => { win.Close(); OnSubmitFeedbackClicked(null, new Avalonia.Interactivity.RoutedEventArgs()); };
+        win.Show(this);
+    }
+
     private void OnSubmitFeedbackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         DiagnosticsLog.Log("[UI] Opened Submit Feedback.");

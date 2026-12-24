@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SimpleFitsViewer.Views.SupportView">
+
+    <!-- Help → Support, matching TransitLab's Support window (less its Exoplanet Watch Slack section). -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="16,12,16,12" Spacing="6">
+
+        <TextBlock Classes="title" Text="Support"/>
+        <TextBlock TextWrapping="Wrap" Classes="hint"
+                   Text="Two ways to get help with FluxLab. When you write about a problem, attach the diagnostics log (Tools → Diagnostics → Save Log)."/>
+
+        <TextBlock Classes="h2" Text="Email" Margin="0,10,0,0"/>
+        <TextBlock TextWrapping="Wrap" Classes="hint" Text="Copy the address and paste it into your own email app."/>
+        <WrapPanel Orientation="Horizontal">
+            <SelectableTextBlock Text="art.trail@icloud.com" VerticalAlignment="Center" Margin="0,0,12,0"/>
+            <Button Content="Copy" Click="OnCopyEmailClick" VerticalAlignment="Center"
+                    ToolTip.Tip="Copy the address to the clipboard"/>
+            <TextBlock x:Name="CopiedText" Foreground="{StaticResource BrushOk}" Text="✓ Copied"
+                       VerticalAlignment="Center" Margin="8,0,0,0" IsVisible="False"/>
+        </WrapPanel>
+
+        <TextBlock Classes="h2" Text="Bugs and feature ideas" Margin="0,10,0,0"/>
+        <TextBlock TextWrapping="Wrap"
+                   Text="Please use Submit Feedback (Help → Submit Feedback) to report a suspected bug or suggest a new feature. It goes straight to the FluxLab issue list, so it can be tracked and fixed."/>
+        <Button Content="Submit Feedback" Click="OnFeedbackClick" HorizontalAlignment="Left" Margin="0,4,0,0"
+                ToolTip.Tip="Open the Submit Feedback window"/>
+    </StackPanel>
+    </ScrollViewer>
+</UserControl>
