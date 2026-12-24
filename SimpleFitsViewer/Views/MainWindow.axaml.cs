@@ -127,7 +127,7 @@ public partial class MainWindow : Window
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open FITS File",
+            Title = "Open Image File",
             AllowMultiple = false,
             FileTypeFilter = new List<FilePickerFileType>
             {

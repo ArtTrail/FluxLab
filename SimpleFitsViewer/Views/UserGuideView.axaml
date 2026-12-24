@@ -64,7 +64,7 @@
 
                     <!-- 1 -->
                     <TextBlock x:Name="Section1" Classes="h2" Text="1. Opening files" Margin="0,16,0,0"/>
-                    <TextBlock TextWrapping="Wrap" Text="Open FITS File… loads a single FITS file (.fits/.fit/.fts, or tile-compressed .fz). Open Directory… loads every FITS file in a folder as a steppable sequence (see Sequence playback)."/>
+                    <TextBlock TextWrapping="Wrap" Text="Open Image File loads a single FITS file (.fits/.fit/.fts, or tile-compressed .fz). Open Directory… loads every FITS file in a folder as a steppable sequence (see Sequence playback)."/>
                     <TextBlock TextWrapping="Wrap" Text="Tile-compressed files (.fz) open too, in RICE_1, GZIP_1 and GZIP_2 — see Compressed FITS (.fz)."/>
                     <TextBlock TextWrapping="Wrap" Text="Drag and drop: drop FITS files or a folder anywhere on the window. One file opens on its own; several files, or a dropped folder, open as a steppable sequence. Non-FITS items are ignored."/>
 
@@ -144,7 +144,7 @@
 
                     <!-- 10 -->
                     <TextBlock x:Name="Section10" Classes="h2" Text="10. Sequence playback (Open Directory)" Margin="0,16,0,0"/>
-                    <TextBlock TextWrapping="Wrap" Text="The transport controls step to first / previous / next / last frame, or play a 1 fps loop (wrapping at the end); the slider jumps to any frame. An aperture you've placed stays put as you step through frames from the same field of view, so its photometry re-measures automatically frame to frame — handy for watching how Total Electrons / Exposure Meter evolve across a session. The current black/white stretch is kept too; only a fresh Open FITS File or Open Directory resets the aperture and re-auto-stretches."/>
+                    <TextBlock TextWrapping="Wrap" Text="The transport controls step to first / previous / next / last frame, or play a 1 fps loop (wrapping at the end); the slider jumps to any frame. An aperture you've placed stays put as you step through frames from the same field of view, so its photometry re-measures automatically frame to frame — handy for watching how Total Electrons / Exposure Meter evolve across a session. The current black/white stretch is kept too; only a fresh Open Image File or Open Directory resets the aperture and re-auto-stretches."/>
 
                     <!-- 11 -->
                     <TextBlock x:Name="Section11" Classes="h2" Text="11. Plate-solved frames: WCS, Plate Solve and Find Target" Margin="0,16,0,0"/>

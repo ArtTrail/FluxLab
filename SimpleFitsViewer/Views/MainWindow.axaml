@@ -51,7 +51,7 @@
         <!-- Image area -->
         <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="8,6,8,6">
             <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
-                <Button Content="Open FITS File" Click="OnOpenClicked"/>
+                <Button Content="Open Image File" Click="OnOpenClicked"/>
                 <Button Content="Open Directory" Click="OnOpenDirectoryClicked"/>
                 <Button Content="Zoom In"  Command="{Binding ZoomInCommand}"/>
                 <Button Content="Zoom Out" Command="{Binding ZoomOutCommand}"/>
